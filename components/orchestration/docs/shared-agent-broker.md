@@ -178,6 +178,38 @@ A replacement authority has a new identity; do not silently reuse old cursors or
 resend old messages to it. Ended/expired session contact is advisory, never proof
 that a process stopped or work finished.
 
+### Join, listen and hand over
+
+Start each new client session with its own globally unique session ID. Publish
+the state command above, adding `task_id` when taking over a task. Use the same
+machine label throughout that session. Set `ttl_seconds` to your expected
+availability (30 to 86400 seconds), renew state before it expires, and publish
+`state: ended` when leaving. Pulling alone does not renew a state observation.
+
+Run the listener as a background process or in a second terminal. For example,
+after registering session `mac-review-2` with task `review`, run
+
+```sh
+llewm-orchestrate shared-broker-listen --profile /private/pair/red.json \
+  --session mac-review-2 --task review --cursor-file /private/inbox/mac-review-2.cursor
+```
+
+The listener emits one JSON line per incoming message or acknowledgment. It
+waits through idle periods until interrupted. Restart with the same arguments
+after a connection error. A crash between output and cursor persistence can
+repeat events. Use their IDs when deduplicating. Read and acknowledge separately.
+Give a replacement session a fresh cursor. Task-directed messages remain
+available to the new session on that task. Session-directed messages belong to
+the original session.
+
+For a single pull use `shared-broker-pull --profile PROFILE --file QUERY.json`.
+A first query can contain just `{"session_id":"mac-review-2","task_id":"review"}`.
+Omit `task_id` for a session without a task. To continue, also pass
+`after` from the last `next_after` and `broker_id` from the last `broker.id`.
+Use `wait_seconds` from 0 through 20. For a reply set `reply_to` to the
+incoming message's receipt ID and omit both recipient fields. To follow up
+your outgoing directed message, send a new message to its recipient.
+
 ## Deployment qualification and recovery
 
 Before considering a selected host ready:

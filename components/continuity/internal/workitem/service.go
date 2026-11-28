@@ -294,9 +294,6 @@ func (s Service) Dispose(ctx context.Context, d Disposition) (Disposition, error
 		refs = append(refs, ref)
 	}
 	d.TargetRefs = refs
-	if NeedsTargets(d.Status) && len(d.TargetRefs) == 0 {
-		return Disposition{}, fmt.Errorf("%s disposition requires at least one target reference", d.Status)
-	}
 	d.ID = activity.NewID()
 	d.Authority = "caller_asserted"
 	d.RecordedAt = s.now()
@@ -321,6 +318,11 @@ func (s Service) Dispose(ctx context.Context, d Disposition) (Disposition, error
 		if kind != "research" {
 			return Disposition{}, fmt.Errorf("only a research item can be answered; this one is a %s", kind)
 		}
+	}
+	if NeedsTargets(d.Status) && len(d.TargetRefs) == 0 {
+		return Disposition{}, fmt.Errorf("%s disposition requires at least one target reference", d.Status)
+	}
+	if d.Status == "answered" {
 		if err := ValidateAnswerTargets(ctx, tx, d.ProjectID, d.TargetRefs); err != nil {
 			return Disposition{}, err
 		}

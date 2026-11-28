@@ -123,7 +123,7 @@ The five tools are:
 | `broker_ack` | Explicitly acknowledge a message by `reply_to` |
 | `broker_pull` | Read from a cursor, or wait up to 20 seconds for relevant changes |
 
-State TTL is 30–1800 seconds. Publish state before sending or pulling. For example,
+State TTL is 30–86400 seconds. Publish state before sending or pulling. For example,
 call `broker_state` with `request_id: start-1`, `state: active`, `ttl_seconds: 600`,
 `summary: Editing orchestration broker tests`, and repository-relative refs.
 Use a fresh request ID for each new observation. Repeat identical input with the

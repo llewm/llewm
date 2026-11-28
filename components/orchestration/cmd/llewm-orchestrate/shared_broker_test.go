@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -151,6 +153,27 @@ func TestSharedBrokerProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	credential, err := readPrivateToken(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, session := range []string{"sender", "listener"} {
+		_, err = s.BrokerExecute(context.Background(), credential, coordination.BrokerCommand{SchemaVersion: 1, RequestID: "join-" + session, Action: "state", SessionID: session, State: "active", Machine: "host", Agent: "test", TTLSeconds: 86400})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = s.BrokerExecute(context.Background(), credential, coordination.BrokerCommand{SchemaVersion: 1, RequestID: "incoming", Action: "message", SessionID: "sender", ToSession: "listener", Text: "incoming"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursorPath := filepath.Join(dir, "inbox", "listener.cursor")
+	if err := run([]string{"shared-broker-listen", "--profile", profile, "--session", "listener", "--cursor-file", cursorPath}, failingWriter{}, &out); err == nil || !strings.Contains(err.Error(), "output unavailable") {
+		t.Fatalf("listener write failure: %v", err)
+	}
+	if _, err := os.Stat(cursorPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("listener advanced after failed output: %v", err)
+	}
 	p.Authority = strings.Repeat("0", 48)
 	wrong := filepath.Join(dir, "wrong.json")
 	if err := connectionprofile.Write(wrong, p); err != nil {
@@ -162,5 +185,42 @@ func TestSharedBrokerProfiles(t *testing.T) {
 	raw, err := os.ReadFile(profile)
 	if err != nil || bytes.Contains(raw, []byte("lworch_")) || bytes.Contains(raw, []byte(dir)) {
 		t.Fatal("profile exposed private data")
+	}
+}
+
+func TestListenAcrossIdlePullAndResume(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "private", "listener.cursor")
+	cursor := hookCursor{Endpoint: "https://test.invalid", BrokerID: "red", SessionID: "client", TaskID: "review"}
+	stopped := errors.New("listener stopped")
+	pulls := 0
+	var out bytes.Buffer
+	err := readInbox(context.Background(), path, cursor, 20, &out, func(ctx context.Context, body []byte) ([]byte, error) {
+		var q coordination.BrokerQuery
+		if err := json.Unmarshal(body, &q); err != nil {
+			t.Fatal(err)
+		}
+		if q.TaskID != "review" || q.SessionID != "client" || q.BrokerID != "red" || q.WaitSeconds != 20 {
+			t.Fatal(q)
+		}
+		feed := coordination.BrokerFeed{Broker: coordination.BrokerIdentity{ID: "red"}}
+		pulls++
+		switch pulls {
+		case 1: // idle snapshot
+		case 2:
+			feed.NextAfter = 2
+			feed.Events = []coordination.BrokerEvent{{ID: "incoming", Sequence: 2, Command: coordination.BrokerCommand{Action: "message", SessionID: "peer"}}}
+		case 3:
+			if q.After != 2 {
+				t.Fatal(q)
+			}
+			return nil, stopped
+		}
+		return json.Marshal(feed)
+	})
+	if !errors.Is(err, stopped) || !strings.Contains(out.String(), "incoming") {
+		t.Fatalf("output %q, error %v", out.String(), err)
+	}
+	if err := loadBrokerCursor(path, &cursor); err != nil || cursor.After != 2 {
+		t.Fatalf("saved cursor %+v: %v", cursor, err)
 	}
 }

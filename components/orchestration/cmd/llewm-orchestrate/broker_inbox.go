@@ -53,13 +53,6 @@ func brokerInbox(ctx context.Context, dir, endpoint, session string, out io.Writ
 		return err
 	}
 	inboxDir := filepath.Join(dir, "inbox-cursors", "codex")
-	if err = privatestorage.MkdirAll(inboxDir); err != nil {
-		return err
-	}
-	if err = privatestorage.CheckDir(inboxDir); err != nil {
-		return err
-	}
-	// Prefix task IDs to distinguish a task literally named "project".
 	scope := ""
 	if hook.InboxTaskID != "" {
 		scope = "task-" + hook.InboxTaskID
@@ -67,25 +60,39 @@ func brokerInbox(ctx context.Context, dir, endpoint, session string, out io.Writ
 	path := filepath.Join(inboxDir, hookCursorName(session, scope))
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	cursor := hookCursor{Endpoint: endpoint, SessionID: session, TaskID: hook.InboxTaskID, BrokerID: hook.BrokerID}
+	return readInbox(ctx, path, cursor, 0, out, func(ctx context.Context, body []byte) ([]byte, error) {
+		return transport.Request(ctx, endpoint, token, "POST", "/v1/broker/pull", body, nil)
+	})
+}
+
+func readInbox(ctx context.Context, path string, cursor hookCursor, waitSeconds int, out io.Writer, pull func(context.Context, []byte) ([]byte, error)) error {
+	dir := filepath.Dir(path)
+	if err := privatestorage.MkdirAll(dir); err != nil {
+		return err
+	}
+	if err := privatestorage.CheckDir(dir); err != nil {
+		return err
+	}
 	lock, err := privatestorage.Lock(ctx, path+".lock")
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
-	cursor := hookCursor{Endpoint: endpoint, SessionID: session, TaskID: hook.InboxTaskID, BrokerID: hook.BrokerID}
+	expectedBroker := cursor.BrokerID
 	if err = loadBrokerCursor(path, &cursor); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if cursor.BrokerID != hook.BrokerID {
+	if cursor.BrokerID != expectedBroker {
 		return errors.New("inbox cursor belongs to a different broker")
 	}
 	for {
-		q := coordination.BrokerQuery{SessionID: session, TaskID: cursor.TaskID, BrokerID: cursor.BrokerID, After: cursor.After}
+		q := coordination.BrokerQuery{SessionID: cursor.SessionID, WaitSeconds: waitSeconds, TaskID: cursor.TaskID, BrokerID: cursor.BrokerID, After: cursor.After}
 		body, err := json.Marshal(q)
 		if err != nil {
 			return err
 		}
-		data, err := transport.Request(ctx, endpoint, token, "POST", "/v1/broker/pull", body, nil)
+		data, err := pull(ctx, body)
 		if err != nil {
 			return err
 		}
@@ -97,20 +104,23 @@ func brokerInbox(ctx context.Context, dir, endpoint, session string, out io.Writ
 			return errors.New("invalid broker inbox response")
 		}
 		for _, event := range feed.Events {
-			if event.Command.Action != "state" && event.Command.SessionID != session {
+			if event.Command.Action != "state" && event.Command.SessionID != cursor.SessionID {
 				if err = json.NewEncoder(out).Encode(event); err != nil {
 					return err
 				}
 			}
 		}
 		if feed.NextAfter == cursor.After {
+			if waitSeconds > 0 {
+				continue
+			}
 			return nil
 		}
 		cursor.After = feed.NextAfter
 		if err = saveHookCursor(path, cursor); err != nil {
 			return err
 		}
-		if len(feed.Events) < 100 {
+		if waitSeconds == 0 && len(feed.Events) < 100 {
 			return nil
 		}
 	}

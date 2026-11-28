@@ -142,7 +142,7 @@ rules (built in)":
 - `task-identity`: checkpoint under your own `task_id` from its current tip;
   review or repair another agent's task under a new task with `reviews_task_id`.
 - `own-commits`: narrate only commits your session or task made.
-- `resume-completion`: verify remaining acceptance checks on resumption and
+- `resume-completion`: save and confirm a restart handoff for pending work before requesting a client restart. Verify remaining acceptance checks on resumption and
   reconcile completed work under its own task; a restart alone is not completion.
 - `checkout-lifecycle`: follow the adopting project's branch, worktree, and cleanup
   workflow and the user's instructions. Continuity records alone neither establish

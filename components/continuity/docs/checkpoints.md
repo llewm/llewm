@@ -262,6 +262,8 @@ only to expose a suspicious mismatch for human or agent review.
 
 ## Explicit checkpoint selection
 
+Before asking the user to restart a client with pending work, save its in-progress restart handoff and verify the checkpoint receipt. Include the session ID and the concrete action to resume.
+
 An in-progress restart handoff may explicitly set `resume_after_restart` in MCP
 or `--resume-after-restart` in the CLI, with an observed client session. The
 checkpoint records the local instance and client; a fresh session of that client

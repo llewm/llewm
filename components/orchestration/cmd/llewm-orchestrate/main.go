@@ -55,6 +55,9 @@ Engineer commands (authenticate with a private token file):
   Use --profile NAME.json with shared-broker-info/request/pull/mcp instead of endpoint, project and CA.
   shared-broker-request --endpoint HTTPS_URL --project ID --token-file PATH --file COMMAND.json [--ca-file PATH]
   shared-broker-pull --endpoint HTTPS_URL --project ID --token-file PATH --file QUERY.json [--ca-file PATH]
+  shared-broker-listen --profile NAME.json --session ID [--task ID] --cursor-file PRIVATE_PATH
+  Pull query: session_id, matching task_id (if set), after (initially 0), broker_id (required after 0), wait_seconds (0..20).
+  Messages: use to_session or to_task, or reply_to for an incoming message with recipients omitted.
   shared-broker-mcp --endpoint HTTPS_URL --project ID --token-file PATH [--ca-file PATH]
                     (--session ID | --session-env VAR) --machine LABEL --agent LABEL [--task ID]
   list    --endpoint URL --token-file PATH
@@ -95,7 +98,7 @@ func run(args []string, out, stderr io.Writer) error {
 	sharedBroker := strings.HasPrefix(cmd, "shared-broker-")
 	if sharedBroker {
 		switch cmd {
-		case "shared-broker-init", "shared-broker-member", "shared-broker-revoke", "shared-broker-serve", "shared-broker-info", "shared-broker-request", "shared-broker-pull", "shared-broker-mcp":
+		case "shared-broker-init", "shared-broker-member", "shared-broker-revoke", "shared-broker-serve", "shared-broker-info", "shared-broker-request", "shared-broker-pull", "shared-broker-listen", "shared-broker-mcp":
 			cmd = strings.TrimPrefix(cmd, "shared-")
 		default:
 			return errors.New("unknown shared broker command; use --help")
@@ -135,6 +138,12 @@ func run(args []string, out, stderr io.Writer) error {
 	var allowedPlans, capabilities []string
 	flags.Func("allow-plan", "explicit plan permitted for this MCP client (repeatable)", func(s string) error { allowedPlans = append(allowedPlans, s); return nil })
 	flags.Func("capability", "explicit local worker capability (repeatable)", func(s string) error { capabilities = append(capabilities, s); return nil })
+	if sharedBroker && (cmd == "broker-pull" || cmd == "broker-request") {
+		flags.Usage = func() {
+			fmt.Fprint(stderr, help)
+			flags.PrintDefaults()
+		}
+	}
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -165,7 +174,7 @@ func run(args []string, out, stderr io.Writer) error {
 	}
 	var authority string
 	if *profile != "" {
-		if !sharedBroker || (cmd != "broker-info" && cmd != "broker-request" && cmd != "broker-pull" && cmd != "broker-mcp") || *endpoint != "" || *project != "" || *caFile != "" {
+		if !sharedBroker || (cmd != "broker-info" && cmd != "broker-request" && cmd != "broker-pull" && cmd != "broker-mcp" && cmd != "broker-listen") || *endpoint != "" || *project != "" || *caFile != "" {
 			return errors.New("--profile selects endpoint, project and CA for shared broker clients")
 		}
 		p, err := connectionprofile.Read(*profile)
@@ -192,6 +201,20 @@ func run(args []string, out, stderr io.Writer) error {
 		}
 	}
 	switch cmd {
+	case "broker-listen":
+		if !sharedBroker || *profile == "" || *session == "" || *cursorFile == "" {
+			return errors.New("shared-broker-listen requires --profile, --session and --cursor-file; include --task when registered with a task")
+		}
+		token, err := readPrivateToken(*tokenFile)
+		if err != nil {
+			return err
+		}
+		ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		cursor := hookCursor{Endpoint: *endpoint, BrokerID: authority, SessionID: *session, TaskID: *task}
+		return readInbox(ctx, *cursorFile, cursor, 20, out, func(ctx context.Context, body []byte) ([]byte, error) {
+			return transport.PinnedSharedBrokerRequest(ctx, *endpoint, token, *project, authority, "POST", "/v1/broker/pull", body, caPEM)
+		})
 	case "credential-import":
 		return importCredential(*file, *tokenFile, out)
 	case "broker-hook":

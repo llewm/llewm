@@ -428,7 +428,7 @@ type ItemDispositionInput struct {
 	ID         string   `json:"id"`
 	Status     string   `json:"status"`
 	Reason     string   `json:"reason"`
-	TargetRefs []string `json:"target_refs,omitempty" jsonschema:"accepted/integrated/merged require refs"`
+	TargetRefs []string `json:"target_refs,omitempty" jsonschema:"accepted/integrated/merged/answered require refs. Only research items accept answered with a narrative, claim or decision."`
 	Creator    string   `json:"creator"`
 	Model      string   `json:"model,omitempty"`
 }

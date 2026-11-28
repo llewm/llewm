@@ -148,9 +148,9 @@ with the work items that track each one.`, Args: cobra.NoArgs, RunE: func(cmd *c
 			return writeJSON(cmd.OutOrStdout(), v)
 		})
 	}}
-	dispose.Flags().StringVar(&disposition.Status, "status", "", "accepted, deferred, integrated, discarded, merged, or answered (required)")
+	dispose.Flags().StringVar(&disposition.Status, "status", "", "required disposition: accepted, deferred, integrated, discarded, merged, or answered (research items only)")
 	dispose.Flags().StringVar(&disposition.Reason, "reason", "", "review rationale (required)")
-	dispose.Flags().StringSliceVar(&disposition.TargetRefs, "target-ref", nil, "target reference such as plan:ID/ITEM or work_item:ID; required for accepted, integrated, and merged; may be repeated")
+	dispose.Flags().StringSliceVar(&disposition.TargetRefs, "target-ref", nil, "target reference such as plan:ID/ITEM or work_item:ID; required for accepted, integrated, merged, and answered; answered requires a project narrative, claim, or decision (catalog external URLs as source observations); may be repeated")
 	dispose.Flags().StringVar(&disposition.Creator, "creator", "human", "reviewer identity claim")
 	dispose.Flags().StringVar(&disposition.Model, "model", "", "optional model identity claim")
 	parent.AddCommand(add, list, show, dispose)

@@ -97,7 +97,7 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 		}
 		data, e := transport.Request(ctx, endpoint, token, "POST", path, b, nil)
 		if e != nil {
-			return errors.New("local broker hook request failed; cursor not advanced")
+			return errors.New("local broker hook request failed; check the local endpoint and credentials. For a shared broker use shared-broker-listen with its profile; cursor not advanced")
 		}
 		return json.Unmarshal(data, reply)
 	}

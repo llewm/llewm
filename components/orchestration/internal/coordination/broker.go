@@ -184,8 +184,8 @@ func cleanBrokerCommand(c BrokerCommand) (BrokerCommand, error) {
 		if c.State != "active" && c.State != "ended" {
 			return c, errors.New("state must be active or ended")
 		}
-		if c.Agent == "" || c.TTLSeconds < 30 || c.TTLSeconds > 1800 || c.ToSession != "" || c.ToTask != "" || c.ReplyTo != "" {
-			return c, errors.New("state requires agent and ttl_seconds 30..1800; no message routing")
+		if c.Agent == "" || c.TTLSeconds < 30 || c.TTLSeconds > 86400 || c.ToSession != "" || c.ToTask != "" || c.ReplyTo != "" {
+			return c, errors.New("state requires agent and ttl_seconds 30..86400; no message routing")
 		}
 	case "message", "ack":
 		if c.KeepTask || c.Resume || c.State != "" || c.Agent != "" || c.Machine != "" || c.TTLSeconds != 0 || (c.ToSession != "" && c.ToTask != "") {
@@ -339,6 +339,9 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 			return empty, errors.New("reply_to must name a message")
 		}
 		if parent.Command.ToSession != "" && parent.Command.ToSession != c.SessionID || parent.Command.ToTask != "" && parent.Command.ToTask != c.TaskID {
+			if parent.Command.SessionID == c.SessionID {
+				return empty, errors.New("reply_to names your outgoing message; send a new message to follow up")
+			}
 			return empty, ErrForbidden
 		}
 		if c.ToSession != "" || c.ToTask != "" {
@@ -477,15 +480,19 @@ func (s *Store) brokerSnapshot(ctx context.Context, token string, q BrokerQuery)
 	if own.Actor != m.ID {
 		return out, ErrForbidden
 	}
+	var fields []error
 	if own.TaskID != q.TaskID {
-		return out, errors.New("task_id must match session state")
+		fields = append(fields, errors.New("task_id must match session state"))
+	}
+	if q.After > 0 && q.BrokerID != identity.ID {
+		fields = append(fields, errors.New("cursor requires matching broker_id"))
+	}
+	if err := errors.Join(fields...); err != nil {
+		return out, err
 	}
 	var high int64
 	if err = tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(sequence),0) FROM messages").Scan(&high); err != nil {
 		return out, err
-	}
-	if q.After > 0 && q.BrokerID != identity.ID {
-		return out, errors.New("cursor requires matching broker_id")
 	}
 	if q.BrokerID != "" && q.BrokerID != identity.ID {
 		return out, errors.New("broker identity mismatch")

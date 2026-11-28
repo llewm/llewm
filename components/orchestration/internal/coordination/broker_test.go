@@ -73,6 +73,10 @@ func TestBrokerMessagesRepliesAckRestartAndIsolation(t *testing.T) {
 	q.BrokerID = first.Broker.ID
 	c := BrokerCommand{RequestID: "verify", Action: "message", SessionID: "alice-session", TaskID: "task-a", ToSession: "bob-session", Text: "Verify checkpoint token=abc123", Refs: []string{"checkpoint:exact"}}
 	r := f.send(t, f.alice, c)
+	_, err := f.s.BrokerExecute(context.Background(), f.alice, BrokerCommand{SchemaVersion: 1, RequestID: "followup", Action: "message", SessionID: "alice-session", TaskID: "task-a", ReplyTo: r.ID, Text: "Follow up"})
+	if err == nil || !strings.Contains(err.Error(), "reply_to names your outgoing message") {
+		t.Fatalf("own directed message: %v", err)
+	}
 	again := f.send(t, f.alice, c)
 	if r != again {
 		t.Fatal("retry duplicated receipt")

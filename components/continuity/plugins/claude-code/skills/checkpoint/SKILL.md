@@ -55,6 +55,8 @@ is missing, ask for it instead of inventing a task.
 - `session_id`: the ID from the bootstrap's "This session" line, or another
   real client session ID; otherwise omit. It lets a resumed or compacted session
   keep its own task when several tasks are in progress.
+Before asking the user to restart the client with work pending (including loading a plugin or MCP server), save and verify an in-progress checkpoint describing that work and the next action, even if an earlier task was completed.
+
 - `resume_after_restart`: set to true only when this handoff requires restarting
   this client to finish the task. Supply the observed `session_id`; Continuity
   scopes the marker to this client and local instance. A later checkpoint clears

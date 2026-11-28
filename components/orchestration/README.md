@@ -35,6 +35,7 @@ work claims. No cross-machine message bridge or client hooks are installed autom
 For direct messaging between machines, use the separate
 [shared agent broker](docs/shared-agent-broker.md). Explicit `shared-broker-*`
 commands use a distinct database, HTTPS clients and authenticated engineers.
+For continuous delivery, register a session and run [shared-broker-listen](docs/shared-agent-broker.md#join-listen-and-hand-over).
 Clients select the shared project; local messages and hooks are never forwarded
 automatically. [Docker, Proxmox LXC and nginx deployment tooling](deploy/shared-broker/README.md)
 supports direct TLS or explicit loopback HTTP behind a TLS reverse proxy.
