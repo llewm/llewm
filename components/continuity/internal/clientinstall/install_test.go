@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/llewm/llewm/components/continuity/plugins"
 )
@@ -143,6 +144,45 @@ func TestClientInstallPreviewApplyAndRepeat(t *testing.T) {
 				t.Fatalf("repeat did not converge: %#v", r)
 			}
 		})
+	}
+}
+
+func TestNativeRunnerReportsDeadlineAndSubcommand(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	_, err = NativeRunner(executable)(ctx, "plugin", "list", "--json")
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "plugin list --json") {
+		t.Fatalf("missing deadline or subcommand: %v", err)
+	}
+}
+
+func TestCodexInstallWithSlowUnrelatedMarketplace(t *testing.T) {
+	p, err := Bundled()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeClient{client: "codex"}
+	scopedLists := 0
+	s := Service{Client: "codex", Root: filepath.Join(tempDir(t), "marketplace"), Package: p, Run: func(ctx context.Context, args ...string) ([]byte, error) {
+		switch strings.Join(args, " ") {
+		case "plugin list --help":
+			return []byte("-m, --marketplace <MARKETPLACE>\n--json"), nil
+		case "plugin list --json":
+			return nil, context.DeadlineExceeded
+		case "plugin list --json --marketplace llewm":
+			scopedLists++
+			return f.run(ctx, "plugin", "list", "--json")
+		default:
+			return f.run(ctx, args...)
+		}
+	}}
+	r, err := s.Apply(context.Background())
+	if err != nil || r.State != "installed" || scopedLists != 3 {
+		t.Fatalf("install state=%s inventories=%d err=%v", r.State, scopedLists, err)
 	}
 }
 

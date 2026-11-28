@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,18 +30,25 @@ func NativeRunner(executable string) Runner {
 
 func NativeRunnerAt(executable, directory string) Runner {
 	return func(ctx context.Context, args ...string) ([]byte, error) {
+		started := time.Now()
 		ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
 		command := exec.CommandContext(ctx, executable, args...)
 		command.Dir = directory
+		command.WaitDelay = time.Second
 		var out, stderr limitedBuffer
 		command.Stdout, command.Stderr = &out, &stderr
 		if err := command.Run(); err != nil {
+			name := redact.String(strings.Join(append([]string{filepath.Base(executable)}, args...), " "))
+			if ctx.Err() != nil {
+				deadline, _ := ctx.Deadline()
+				return nil, fmt.Errorf("%s: %w (deadline %s)", name, ctx.Err(), max(0, deadline.Sub(started)).Round(time.Millisecond))
+			}
 			message := redact.String(stderr.String())
 			if len(message) > 512 {
 				message = message[:512]
 			}
-			return nil, fmt.Errorf("client command failed: %w: %s", err, message)
+			return nil, fmt.Errorf("%s failed: %w: %s", name, err, message)
 		}
 		if out.overflow {
 			return nil, fmt.Errorf("client response exceeds 1 MiB")
@@ -147,7 +155,17 @@ func (s Service) marketplaces(ctx context.Context) ([]marketplace, error) {
 }
 
 func (s Service) installedPlugins(ctx context.Context) ([]installedPlugin, error) {
-	data, err := s.Run(ctx, "plugin", "list", "--json")
+	args := []string{"plugin", "list", "--json"}
+	if s.Client == "codex" {
+		help, err := s.Run(ctx, "plugin", "list", "--help")
+		if err != nil {
+			return nil, err
+		}
+		if slices.Contains(strings.Fields(string(help)), "--marketplace") {
+			args = append(args, "--marketplace", "llewm")
+		}
+	}
+	data, err := s.Run(ctx, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -180,6 +198,10 @@ func (s Service) installed(ctx context.Context) (*installedPlugin, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.installTarget(items)
+}
+
+func (s Service) installTarget(items []installedPlugin) (*installedPlugin, error) {
 	for _, item := range items {
 		if s.Client == "claude-code" && item.Scope != "user" {
 			return nil, fmt.Errorf("Llewm already has a %s-scope Claude installation; review it before user-scope setup", item.Scope)
@@ -232,8 +254,17 @@ func (s Service) ProjectPlugin(ctx context.Context) (string, error) {
 // Observe inventories native client registrations and caches without modifying
 // ownership, staging a package, or requiring installer-owned source folders.
 func (s Service) Observe(ctx context.Context) (Receipt, error) {
-	r := Receipt{Client: s.Client, State: "observation", PluginVersion: s.Package.Version, BundleSHA256: s.Package.Digest, InstalledState: "unknown", Installations: []Installation{}, PluginCache: pluginidentity.Snapshot{Status: "unknown"}}
 	markets, marketErr := s.marketplaces(ctx)
+	items, err := s.installedPlugins(ctx)
+	r, err := s.observation(markets, items, err)
+	if err != nil {
+		return r, err
+	}
+	return r, marketErr
+}
+
+func (s Service) observation(markets []marketplace, items []installedPlugin, inventoryErr error) (Receipt, error) {
+	r := Receipt{Client: s.Client, State: "observation", PluginVersion: s.Package.Version, BundleSHA256: s.Package.Digest, InstalledState: "unknown", Installations: []Installation{}, PluginCache: pluginidentity.Snapshot{Status: "unknown"}}
 	for _, m := range markets {
 		if m.Name == "llewm" {
 			r.MarketplaceOwner = m.Root
@@ -242,15 +273,15 @@ func (s Service) Observe(ctx context.Context) (Receipt, error) {
 			}
 		}
 	}
-	items, err := s.installedPlugins(ctx)
-	if err != nil {
-		return r, err
+	if inventoryErr != nil {
+		return r, inventoryErr
 	}
 	r.InstalledState = "observed"
 	r.PluginInstalled = len(items) > 0
 	r.ProjectPlugin = s.projectPlugin(items)
 	var sourcePayload map[string][]byte
 	if r.MarketplaceOwner != "" && s.Root != "" && filepath.Clean(r.MarketplaceOwner) != filepath.Clean(s.Root) {
+		var err error
 		sourcePayload, err = pluginidentity.Expected(s.Client)
 		if err != nil {
 			return r, err
@@ -272,7 +303,7 @@ func (s Service) Observe(ctx context.Context) (Receipt, error) {
 			break
 		}
 	}
-	return r, marketErr
+	return r, nil
 }
 
 // cache inspects the registered cache, not just the marketplace source. Claude
@@ -363,7 +394,8 @@ func (s Service) Inspect(ctx context.Context) (Receipt, error) {
 	if err != nil {
 		return r, err
 	}
-	observed, observeErr := s.Observe(ctx)
+	items, inventoryErr := s.installedPlugins(ctx)
+	observed, observeErr := s.observation(markets, items, inventoryErr)
 	r.MarketplaceOwner, r.InstalledState, r.Installations, r.PluginInstalled, r.PluginCache = observed.MarketplaceOwner, observed.InstalledState, observed.Installations, observed.PluginInstalled, observed.PluginCache
 	r.ProjectPlugin = observed.ProjectPlugin
 	if observeErr != nil {
@@ -392,7 +424,7 @@ func (s Service) Inspect(ctx context.Context) (Receipt, error) {
 		}
 		r.Steps = append(r.Steps, args)
 	}
-	item, err := s.installed(ctx)
+	item, err := s.installTarget(items)
 	if err != nil {
 		r.Steps = [][]string{}
 		r.Next = []string{"Preserve the observed scopes; update each existing scope with its refresh_argv. Review any ownership or scope transition explicitly."}
