@@ -106,6 +106,8 @@ func coordinatorURL(endpoint string) (*url.URL, error) {
 
 func ValidateEndpoint(endpoint string) error { _, err := coordinatorURL(endpoint); return err }
 
+var ErrConnectionRefused = errors.New("coordinator connection refused")
+
 // Request refuses redirects and cleartext non-loopback connections. Server
 // authentication uses the platform's TLS roots, with no insecure bypass flag.
 func Request(ctx context.Context, endpoint, token, method, path string, body, caPEM []byte) ([]byte, error) {
@@ -148,6 +150,10 @@ func Request(ctx context.Context, endpoint, token, method, path string, body, ca
 	}
 	response, err := client.Do(req)
 	if err != nil {
+		var op *net.OpError
+		if errors.As(err, &op) && op.Op == "dial" && errors.Is(op.Err, connectionRefused) {
+			return nil, ErrConnectionRefused
+		}
 		return nil, errors.New("coordinator request failed (check endpoint, reachability and TLS trust)")
 	}
 	defer response.Body.Close()

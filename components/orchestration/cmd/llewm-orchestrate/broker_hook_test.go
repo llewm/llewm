@@ -217,6 +217,18 @@ func TestBrokerCLIAndHookCycle(t *testing.T) {
 	if err != nil || feed.Sessions[0].State != "ended" {
 		t.Fatal("end not observed")
 	}
+	before, err = os.ReadFile(cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Close()
+	out.Reset()
+	if err = hook(envelope, &out); err != nil || out.Len() != 0 {
+		t.Fatalf("offline hook: %v %q", err, out.String())
+	}
+	if after, err := os.ReadFile(cursor); err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("offline hook changed cursor: %v", err)
+	}
 }
 
 func TestBrokerHookPreservesTaskAndSerializesEndResume(t *testing.T) {

@@ -201,6 +201,8 @@ are conditions for the agent to assess, not authorization to reclaim work.
 ## Hook participation
 
 `broker-hook` accepts a bounded Codex/Claude-style hook JSON envelope on stdin.
+When the local connection is refused, the hook exits successfully without output
+and leaves its notification cursor in place. The next hook retries normally.
 It reads only `session_id` and `hook_event_name`, publishes a heartbeat, checks
 local changes, and emits a bounded `hookSpecificOutput.additionalContext` hint
 when another session has posted messages or acknowledgments routed to it. Other

@@ -96,6 +96,9 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 			return e
 		}
 		data, e := transport.Request(ctx, endpoint, token, "POST", path, b, nil)
+		if errors.Is(e, transport.ErrConnectionRefused) {
+			return e
+		}
 		if e != nil {
 			return errors.New("local broker hook request failed; check the local endpoint and credentials. For a shared broker use shared-broker-listen with its profile; cursor not advanced")
 		}
@@ -108,6 +111,9 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 	c := coordination.BrokerCommand{SchemaVersion: 1, RequestID: "hook-" + hex.EncodeToString(random[:]), Action: "state", SessionID: event.SessionID, TaskID: task, KeepTask: task == "", Resume: event.Name == "SessionStart" && state == "active", Agent: agent, State: state, TTLSeconds: 600}
 	var receipt coordination.BrokerReceipt
 	if err = request("/v1/broker/commands", c, &receipt); err != nil {
+		if errors.Is(err, transport.ErrConnectionRefused) {
+			return nil
+		}
 		return err
 	}
 	// SessionEnd emits no hint. Leave unread notification history for a resume.
@@ -122,6 +128,9 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 	cursor.InboxTaskID = receipt.TaskID
 	var feed coordination.BrokerFeed
 	if err = request("/v1/broker/pull", coordination.BrokerQuery{SessionID: event.SessionID, TaskID: receipt.TaskID, BrokerID: cursor.BrokerID, After: cursor.After}, &feed); err != nil {
+		if errors.Is(err, transport.ErrConnectionRefused) {
+			return nil
+		}
 		return err
 	}
 	count := 0
