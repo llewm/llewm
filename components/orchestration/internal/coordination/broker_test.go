@@ -359,3 +359,22 @@ func TestBrokerExplicitResumeAndKeepTask(t *testing.T) {
 		t.Fatalf("explicit unbind failed: %+v %v", feed, err)
 	}
 }
+
+func TestBrokerTaskReceiptAfterExpiry(t *testing.T) {
+	f := newBrokerFixture(t)
+	f.now = f.now.Add(30 * time.Second)
+	msg := BrokerCommand{RequestID: "queued", Action: "message", SessionID: "alice-session", ToTask: "task-b", Text: "review requested"}
+	if receipt := f.send(t, f.alice, msg); !strings.Contains(receipt.Warning, "task-b") {
+		t.Fatalf("expired session counted as active: %+v", receipt)
+	}
+}
+
+func TestBrokerStateTTLValidation(t *testing.T) {
+	c := BrokerCommand{SchemaVersion: 1, RequestID: "ttl", Action: "state", SessionID: "s", Agent: "test", State: "active"}
+	for _, ttl := range []int{29, 86401} {
+		c.TTLSeconds = ttl
+		if err := ValidateBrokerCommand(c); err == nil || err.Error() != "ttl_seconds must be between 30 and 86400" {
+			t.Fatalf("ttl %d: %v", c.TTLSeconds, err)
+		}
+	}
+}

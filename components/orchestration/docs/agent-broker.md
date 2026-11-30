@@ -108,8 +108,13 @@ an explicit session task and its announced scope. The state receipt returns the
 effective `task_id`; the hook uses that task for its inbox pull. When the effective
 task changes, its notification cursor resets so older messages to the new task
 remain discoverable. Agent inbox cursors must likewise be scoped to the actual
-task. An MCP adapter's configured task must match session state; changing that
-binding requires reconfiguring the adapter. A state update without `keep_task`
+task. On a local adapter launched without `--task`, pass `task_id` to
+`broker_state` when selecting a task. Omission preserves the binding on later
+MCP updates, and an explicit empty string clears it. Task-less pulls, sends and
+acks use the bound task. On a task switch, use its saved cursor or start with
+`after: 0` to read queued messages. A configured `--task` pins the adapter.
+A local receipt includes a `warning` when no active session is bound to the
+destination task at storage time. An acknowledgment confirms inspection. A state update without `keep_task`
 explicitly sets or clears the task. Hook configurations with `--task` continue
 to set that task explicitly.
 

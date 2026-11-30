@@ -119,6 +119,7 @@ type BrokerCommand struct {
 }
 
 type BrokerReceipt struct {
+	Warning       string `json:"warning,omitempty"`
 	SchemaVersion int    `json:"schema_version"`
 	BrokerID      string `json:"broker_id"`
 	ID            string `json:"id"`
@@ -146,6 +147,7 @@ type BrokerQuery struct {
 }
 
 type BrokerFeed struct {
+	TaskID            string          `json:"task_id,omitempty"` // effective local routing scope for this cursor
 	SessionsTruncated bool            `json:"sessions_truncated"`
 	Broker            BrokerIdentity  `json:"broker"`
 	Events            []BrokerEvent   `json:"events"`
@@ -184,8 +186,14 @@ func cleanBrokerCommand(c BrokerCommand) (BrokerCommand, error) {
 		if c.State != "active" && c.State != "ended" {
 			return c, errors.New("state must be active or ended")
 		}
-		if c.Agent == "" || c.TTLSeconds < 30 || c.TTLSeconds > 86400 || c.ToSession != "" || c.ToTask != "" || c.ReplyTo != "" {
-			return c, errors.New("state requires agent and ttl_seconds 30..86400; no message routing")
+		if c.Agent == "" {
+			return c, errors.New("state requires agent")
+		}
+		if c.TTLSeconds < 30 || c.TTLSeconds > 86400 {
+			return c, errors.New("ttl_seconds must be between 30 and 86400")
+		}
+		if c.ToSession != "" || c.ToTask != "" || c.ReplyTo != "" {
+			return c, errors.New("state does not accept message routing fields")
 		}
 	case "message", "ack":
 		if c.KeepTask || c.Resume || c.State != "" || c.Agent != "" || c.Machine != "" || c.TTLSeconds != 0 || (c.ToSession != "" && c.ToTask != "") {
@@ -307,6 +315,9 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 	if err == nil && previous.State == "ended" && !(c.Action == "state" && (c.State == "ended" || c.Resume)) {
 		return empty, errors.New("ended session requires explicit active state with resume")
 	}
+	if identity.Scope == "machine" && c.Action != "state" && c.TaskID == "" {
+		c.TaskID = previous.TaskID
+	}
 	if c.Action != "state" && c.TaskID != previous.TaskID {
 		return empty, errors.New("task_id must match session state")
 	}
@@ -370,6 +381,18 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 	}
 	event := BrokerEvent{Sequence: seq, ID: id, Actor: m.ID, At: now, Command: c}
 	receipt := BrokerReceipt{SchemaVersion: 1, BrokerID: identity.ID, ID: id, Sequence: seq, Status: "locally_stored", TaskID: c.TaskID}
+	if identity.Scope == "machine" && c.ToTask != "" {
+		var bound bool
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sessions
+            WHERE json_extract(body,'$.task_id')=? AND json_extract(body,'$.state')='active'
+            AND julianday(json_extract(body,'$.valid_until')) > julianday(?))`, c.ToTask, now.UTC().Format(time.RFC3339Nano)).Scan(&bound)
+		if err != nil {
+			return empty, err
+		}
+		if !bound {
+			receipt.Warning = "No active session is bound to task " + c.ToTask + ". The message is queued."
+		}
+	}
 	if identity.Scope == "shared" {
 		receipt.Status = "shared_stored"
 	}
@@ -403,6 +426,8 @@ func (s *Store) BrokerPull(ctx context.Context, token string, q BrokerQuery) (Br
 		}
 	}
 	// Acquire a wait slot only after the caller has authenticated and a wait is needed.
+	var cursorTask string
+	var haveSnapshot bool
 	waiting := false
 	until := time.Now().Add(time.Duration(q.WaitSeconds) * time.Second)
 	for {
@@ -410,6 +435,10 @@ func (s *Store) BrokerPull(ctx context.Context, token string, q BrokerQuery) (Br
 		if err != nil {
 			return out, err
 		}
+		if haveSnapshot && out.TaskID != cursorTask {
+			return BrokerFeed{}, errors.New("session task changed during pull; use the cursor for the new task")
+		}
+		cursorTask, haveSnapshot = out.TaskID, true
 		if len(out.Events) > 0 {
 			out.Reason = "changes"
 			return out, nil
@@ -481,6 +510,12 @@ func (s *Store) brokerSnapshot(ctx context.Context, token string, q BrokerQuery)
 		return out, ErrForbidden
 	}
 	var fields []error
+	if identity.Scope == "machine" {
+		if q.TaskID == "" {
+			q.TaskID = own.TaskID
+		}
+		out.TaskID = q.TaskID
+	}
 	if own.TaskID != q.TaskID {
 		fields = append(fields, errors.New("task_id must match session state"))
 	}

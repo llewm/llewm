@@ -133,6 +133,9 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 		}
 		return err
 	}
+	if feed.TaskID != "" && feed.TaskID != receipt.TaskID {
+		return errors.New("session task changed before pull; cursor not advanced")
+	}
 	count := 0
 	for _, e := range feed.Events {
 		// Every hook publishes a state heartbeat, so counting other sessions'

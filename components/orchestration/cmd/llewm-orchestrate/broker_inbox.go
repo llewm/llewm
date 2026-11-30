@@ -100,6 +100,9 @@ func readInbox(ctx context.Context, path string, cursor hookCursor, waitSeconds 
 		if err = json.Unmarshal(data, &feed); err != nil {
 			return err
 		}
+		if feed.TaskID != "" && feed.TaskID != cursor.TaskID {
+			return errors.New("session task changed before pull; cursor not advanced")
+		}
 		if feed.Broker.ID != cursor.BrokerID || feed.NextAfter < cursor.After || (len(feed.Events) > 0 && feed.NextAfter == cursor.After) {
 			return errors.New("invalid broker inbox response")
 		}

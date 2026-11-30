@@ -67,7 +67,11 @@ func testBrokerMCPRequestReplyAndAcknowledgment(t *testing.T, shared bool) {
 		return connectClient(t, s)
 	}
 	alice := newClient("alice", "task-a")
-	bob := newClient("bob", "task-b")
+	bobTask := ""
+	if shared {
+		bobTask = "task-b"
+	}
+	bob := newClient("bob", bobTask)
 	tools, err := alice.ListTools(ctx, nil)
 	if err != nil || len(tools.Tools) != 5 {
 		t.Fatalf("tools %v %v", tools, err)
@@ -87,6 +91,21 @@ func testBrokerMCPRequestReplyAndAcknowledgment(t *testing.T, shared bool) {
 	request := decodeResult[coordination.BrokerReceipt](t, callTool(t, alice, "broker_send", BrokerSendInput{RequestID: "verify", ToTask: "task-b", Text: "Read exact checkpoint", Refs: []string{"checkpoint:exact"}}, false))
 	if shared && request.Status != "shared_stored" {
 		t.Fatal(request)
+	}
+	if !shared {
+		if request.Warning == "" || request.Status != "locally_stored" {
+			t.Fatalf("missing unbound task warning: %+v", request)
+		}
+		task := "task-b"
+		callTool(t, bob, "broker_state", BrokerStateInput{RequestID: "bind", State: "active", TTLSeconds: 60, TaskID: &task}, false)
+		heartbeat := decodeResult[coordination.BrokerReceipt](t, callTool(t, bob, "broker_state", BrokerStateInput{RequestID: "heartbeat", State: "active", TTLSeconds: 60}, false))
+		if heartbeat.TaskID != task {
+			t.Fatal(heartbeat)
+		}
+		retry := decodeResult[coordination.BrokerReceipt](t, callTool(t, alice, "broker_send", BrokerSendInput{RequestID: "verify", ToTask: task, Text: "Read exact checkpoint", Refs: []string{"checkpoint:exact"}}, false))
+		if retry != request {
+			t.Fatal("send retry changed receipt")
+		}
 	}
 	received := decodeResult[coordination.BrokerFeed](t, callTool(t, bob, "broker_pull", BrokerPullInput{}, false))
 	found := false
@@ -115,8 +134,19 @@ func testBrokerMCPRequestReplyAndAcknowledgment(t *testing.T, shared bool) {
 	callTool(t, alice, "broker_state", BrokerStateInput{RequestID: "end", State: "ended", TTLSeconds: 60}, false)
 	callTool(t, alice, "broker_state", BrokerStateInput{RequestID: "late", State: "active", TTLSeconds: 60}, true)
 	callTool(t, alice, "broker_state", BrokerStateInput{RequestID: "resume", State: "active", Resume: true, TTLSeconds: 60}, false)
-	callTool(t, alice, "broker_send", BrokerSendInput{RequestID: "resumed-send", ToTask: "task-b", Text: "Resumed same session"}, false)
-
+	live := decodeResult[coordination.BrokerReceipt](t, callTool(t, alice, "broker_send", BrokerSendInput{RequestID: "resumed-send", ToTask: "task-b", Text: "Resumed same session"}, false))
+	if live.Warning != "" {
+		t.Fatal(live)
+	}
+	if !shared {
+		emptyTask := ""
+		clear := BrokerStateInput{RequestID: "clear", State: "active", TTLSeconds: 60, TaskID: &emptyTask}
+		callTool(t, alice, "broker_state", clear, true)
+		receipt := decodeResult[coordination.BrokerReceipt](t, callTool(t, bob, "broker_state", clear, false))
+		if receipt.TaskID != "" {
+			t.Fatal(receipt)
+		}
+	}
 }
 
 func TestBrokerMCPRefusesRemoteAndInvalidIdentity(t *testing.T) {
