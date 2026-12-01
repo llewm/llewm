@@ -339,4 +339,22 @@ func TestBrokerHookPreservesTaskAndSerializesEndResume(t *testing.T) {
 		t.Fatalf("resume lost scope: %+v %v", feed, err)
 	}
 	send(coordination.BrokerCommand{RequestID: "reply", Action: "message", SessionID: "session", TaskID: "task", ReplyTo: message.ID, Text: "Resumed and received"})
+	emit := func(envelope string) error {
+		return brokerHook(context.Background(), server.URL, tokenPath, "claude-code", "", "active", cursor, "", strings.NewReader(envelope), io.Discard)
+	}
+	if err := emit(`{"hook_event_name":"SessionEnd","session_id":"session","reason":"clear"}`); err != nil {
+		t.Fatal(err)
+	}
+	feed, err = store.BrokerPull(context.Background(), token, query)
+	if err != nil || !feed.SessionCleared {
+		t.Fatalf("clear missing: %+v %v", feed, err)
+	}
+	if err := emit(`{"hook_event_name":"SessionStart","session_id":"session","source":"resume"}`); err != nil {
+		t.Fatal(err)
+	}
+	feed, err = store.BrokerPull(context.Background(), token, query)
+	if err != nil || feed.SessionCleared || feed.TaskID != "task" {
+		t.Fatalf("same session resume: %+v %v", feed, err)
+	}
+
 }

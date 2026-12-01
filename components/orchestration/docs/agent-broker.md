@@ -139,6 +139,16 @@ so hook heartbeats do not erase an agent's announcement. A task change starts a
 new scope. `ended` rejects ordinary heartbeats and messages. An authenticated
 owner may explicitly reopen the same session with active state and `resume: true`
 (the hook does this only for SessionStart; MCP exposes `resume` on `broker_state`).
+Claude Code sends `SessionEnd` with `reason: clear` on `/clear`. The local
+broker remembers that the old ID was cleared. An MCP adapter still bound to that
+ID refuses session-scoped work, including a bare `resume: true`. Reconnect the
+adapter with the current client session ID, bind the task, and use its cursor.
+When the client supplies per-call session metadata, the adapter also checks it
+against its configured ID. An actual `SessionStart` with `source: resume` for
+the original ID reopens that session and preserves its binding. Authenticated
+raw pulls can still inspect its history. Upgrade the broker before its hooks
+and adapters; older binaries do not implement the clear distinction.
+
 Repeated requests retain their original idempotent receipts. Use `ended` for
 actual session termination, not a turn-ending Stop event. An expired session may renew
 contact; expired contact alone neither completes work nor releases a shared claim.

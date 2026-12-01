@@ -87,6 +87,7 @@ func (s *Store) BrokerInfo(ctx context.Context, token string) (BrokerIdentity, e
 
 // Session labels and claimed task/scope are advisory observations, never locks.
 type BrokerSession struct {
+	Cleared    bool      `json:"cleared,omitempty"`
 	ID         string    `json:"id"`
 	Actor      string    `json:"actor"`
 	TaskID     string    `json:"task_id,omitempty"`
@@ -100,22 +101,23 @@ type BrokerSession struct {
 }
 
 type BrokerCommand struct {
-	SchemaVersion int      `json:"schema_version"`
-	RequestID     string   `json:"request_id"`
-	Action        string   `json:"action"` // state, message, ack
-	SessionID     string   `json:"session_id"`
-	TaskID        string   `json:"task_id,omitempty"`
-	KeepTask      bool     `json:"keep_task,omitempty"` // state heartbeat preserves the current binding
-	Resume        bool     `json:"resume,omitempty"`    // explicit SessionStart may reopen ended contact
-	Agent         string   `json:"agent,omitempty"`
-	Machine       string   `json:"machine,omitempty"` // shared session's caller-asserted origin
-	State         string   `json:"state,omitempty"`
-	TTLSeconds    int      `json:"ttl_seconds,omitempty"`
-	ToSession     string   `json:"to_session,omitempty"`
-	ToTask        string   `json:"to_task,omitempty"`
-	ReplyTo       string   `json:"reply_to,omitempty"`
-	Text          string   `json:"text,omitempty"`
-	Refs          []string `json:"refs,omitempty"`
+	ClientLifecycle string   `json:"client_lifecycle,omitempty"` // clear or resume, observed by the local client hook
+	SchemaVersion   int      `json:"schema_version"`
+	RequestID       string   `json:"request_id"`
+	Action          string   `json:"action"` // state, message, ack
+	SessionID       string   `json:"session_id"`
+	TaskID          string   `json:"task_id,omitempty"`
+	KeepTask        bool     `json:"keep_task,omitempty"` // state heartbeat preserves the current binding
+	Resume          bool     `json:"resume,omitempty"`    // explicit SessionStart may reopen ended contact
+	Agent           string   `json:"agent,omitempty"`
+	Machine         string   `json:"machine,omitempty"` // shared session's caller-asserted origin
+	State           string   `json:"state,omitempty"`
+	TTLSeconds      int      `json:"ttl_seconds,omitempty"`
+	ToSession       string   `json:"to_session,omitempty"`
+	ToTask          string   `json:"to_task,omitempty"`
+	ReplyTo         string   `json:"reply_to,omitempty"`
+	Text            string   `json:"text,omitempty"`
+	Refs            []string `json:"refs,omitempty"`
 }
 
 type BrokerReceipt struct {
@@ -146,7 +148,10 @@ type BrokerQuery struct {
 	WaitSeconds  int    `json:"wait_seconds,omitempty"`
 }
 
+var ErrClearedSession = errors.New("broker adapter session was cleared; reconnect the adapter with the current client session ID before using the broker")
+
 type BrokerFeed struct {
+	SessionCleared    bool            `json:"session_cleared,omitempty"`
 	TaskID            string          `json:"task_id,omitempty"` // effective local routing scope for this cursor
 	SessionsTruncated bool            `json:"sessions_truncated"`
 	Broker            BrokerIdentity  `json:"broker"`
@@ -177,6 +182,19 @@ func cleanBrokerCommand(c BrokerCommand) (BrokerCommand, error) {
 			return c, errors.New("invalid reference")
 		}
 		c.Refs[i] = cleanString(ref)
+	}
+	switch c.ClientLifecycle {
+	case "":
+	case "clear":
+		if c.Action != "state" || c.State != "ended" {
+			return c, errors.New("client clear requires an ended state")
+		}
+	case "resume":
+		if c.Action != "state" || !c.Resume || c.State != "active" {
+			return c, errors.New("client resume requires an active resume state")
+		}
+	default:
+		return c, errors.New("unknown client lifecycle")
 	}
 	switch c.Action {
 	case "state":
@@ -259,6 +277,9 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 	if err != nil {
 		return empty, err
 	}
+	if identity.Scope == "shared" && c.ClientLifecycle != "" {
+		return empty, errors.New("client lifecycle is local to the machine broker")
+	}
 	if identity.Scope == "shared" && c.Action == "state" && c.Machine == "" {
 		return empty, errors.New("shared session state requires a machine label")
 	}
@@ -312,6 +333,9 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 	if c.Action != "state" && err != nil {
 		return empty, errors.New("publish session state before messaging")
 	}
+	if previous.Cleared && c.ClientLifecycle == "" {
+		return empty, ErrClearedSession
+	}
 	if err == nil && previous.State == "ended" && !(c.Action == "state" && (c.State == "ended" || c.Resume)) {
 		return empty, errors.New("ended session requires explicit active state with resume")
 	}
@@ -332,7 +356,7 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 		if c.Refs == nil && c.TaskID == previous.TaskID {
 			c.Refs = previous.Refs
 		}
-		session := BrokerSession{ID: c.SessionID, Actor: m.ID, TaskID: c.TaskID, Agent: c.Agent, Machine: c.Machine, State: c.State, Summary: c.Text, Refs: c.Refs, UpdatedAt: now, ValidUntil: now.Add(time.Duration(c.TTLSeconds) * time.Second)}
+		session := BrokerSession{Cleared: c.ClientLifecycle == "clear", ID: c.SessionID, Actor: m.ID, TaskID: c.TaskID, Agent: c.Agent, Machine: c.Machine, State: c.State, Summary: c.Text, Refs: c.Refs, UpdatedAt: now, ValidUntil: now.Add(time.Duration(c.TTLSeconds) * time.Second)}
 		body, _ := json.Marshal(session)
 		if len(body) > 32<<10 {
 			return empty, errors.New("session state exceeds 32 KiB")
@@ -509,6 +533,7 @@ func (s *Store) brokerSnapshot(ctx context.Context, token string, q BrokerQuery)
 	if own.Actor != m.ID {
 		return out, ErrForbidden
 	}
+	out.SessionCleared = own.Cleared
 	var fields []error
 	if identity.Scope == "machine" {
 		if q.TaskID == "" {

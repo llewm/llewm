@@ -49,6 +49,8 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 	var event struct {
 		SessionID string `json:"session_id"`
 		Name      string `json:"hook_event_name"`
+		Reason    string `json:"reason"`
+		Source    string `json:"source"`
 	}
 	if err = json.Unmarshal(body, &event); err != nil {
 		return errors.New("invalid hook envelope")
@@ -109,6 +111,12 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 		return err
 	}
 	c := coordination.BrokerCommand{SchemaVersion: 1, RequestID: "hook-" + hex.EncodeToString(random[:]), Action: "state", SessionID: event.SessionID, TaskID: task, KeepTask: task == "", Resume: event.Name == "SessionStart" && state == "active", Agent: agent, State: state, TTLSeconds: 600}
+	if event.Name == "SessionEnd" && event.Reason == "clear" {
+		c.ClientLifecycle = "clear"
+	}
+	if c.Resume && event.Source == "resume" {
+		c.ClientLifecycle = "resume"
+	}
 	var receipt coordination.BrokerReceipt
 	if err = request("/v1/broker/commands", c, &receipt); err != nil {
 		if errors.Is(err, transport.ErrConnectionRefused) {

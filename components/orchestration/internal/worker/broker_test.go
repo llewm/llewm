@@ -5,6 +5,7 @@ import (
 	"encoding/pem"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/llewm/llewm/components/orchestration/internal/coordination"
@@ -139,6 +140,46 @@ func testBrokerMCPRequestReplyAndAcknowledgment(t *testing.T, shared bool) {
 		t.Fatal(live)
 	}
 	if !shared {
+		// A client which rotates its session ID without restarting MCP may
+		// supply the current ID as call metadata before its end hook arrives.
+		mismatch, err := alice.CallTool(ctx, &mcp.CallToolParams{Name: "broker_send", Arguments: BrokerSendInput{RequestID: "split", ToSession: "bob", Text: "incorrect identity"}, Meta: mcp.Meta{"claudecode/sessionId": "alice-new"}})
+		if err != nil || !mismatch.IsError || !strings.Contains(mismatch.Content[0].(*mcp.TextContent).Text, "reconnect") {
+			t.Fatalf("missing mismatch diagnostic: %v %v", mismatch, err)
+		}
+
+		// Clients without per-call metadata rely on the recorded end reason.
+		lifecycle := coordination.BrokerCommand{SchemaVersion: 1, RequestID: "clear-hook", Action: "state", Agent: "claude-code", SessionID: "alice", State: "ended", ClientLifecycle: "clear", KeepTask: true, TTLSeconds: 600}
+		if _, err := store.BrokerExecute(ctx, token, lifecycle); err != nil {
+			t.Fatal(err)
+		}
+		callTool(t, alice, "broker_state", BrokerStateInput{RequestID: "duplicate-end", State: "ended", TTLSeconds: 60}, true)
+		for _, test := range []struct {
+			name  string
+			input any
+		}{
+			{"broker_state", BrokerStateInput{RequestID: "stale-resume", State: "active", Resume: true, TTLSeconds: 60}},
+			{"broker_send", BrokerSendInput{RequestID: "stale-send", ToSession: "bob", Text: "wrong"}},
+			{"broker_ack", BrokerAckInput{RequestID: "stale-ack", ReplyTo: request.ID}},
+			{"broker_pull", BrokerPullInput{}},
+		} {
+			result := callTool(t, alice, test.name, test.input, true)
+			if !strings.Contains(result.Content[0].(*mcp.TextContent).Text, "cleared") {
+				t.Fatalf("%s: %v", test.name, result.Content)
+			}
+		}
+		next := newClient("alice-new", "")
+		callTool(t, next, "broker_state", BrokerStateInput{RequestID: "start-new", State: "active", TTLSeconds: 60}, false)
+		fresh := decodeResult[coordination.BrokerFeed](t, callTool(t, next, "broker_pull", BrokerPullInput{}, false))
+		if fresh.TaskID != "" {
+			t.Fatal("inherited the cleared session's task")
+		}
+		callTool(t, bob, "broker_pull", BrokerPullInput{}, false)
+		lifecycle.RequestID = "resume-hook"
+		lifecycle.State, lifecycle.Resume, lifecycle.ClientLifecycle = "active", true, "resume"
+		if _, err := store.BrokerExecute(ctx, token, lifecycle); err != nil {
+			t.Fatal(err)
+		}
+		callTool(t, alice, "broker_pull", BrokerPullInput{}, false)
 		emptyTask := ""
 		clear := BrokerStateInput{RequestID: "clear", State: "active", TTLSeconds: 60, TaskID: &emptyTask}
 		callTool(t, alice, "broker_state", clear, true)
