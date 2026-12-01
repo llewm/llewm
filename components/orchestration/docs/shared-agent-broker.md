@@ -269,6 +269,5 @@ shared-broker-mcp. Profiles check the authority before sending message content.
 A new tunnel URL requires an updated profile from the host.
 
 For an integrated credential transfer, both developers can use the optional
-[PeerDrop onboarding helper](../providers/peerdrop/README.md). It uses an
-independently compared code and explicit approval. Core broker builds and
-manual profile handoffs work without the helper.
+[PeerDrop onboarding command](../providers/peerdrop/README.md). It uses an
+independently compared code and explicit approval. Manual profile handoffs work independently.

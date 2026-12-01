@@ -6,18 +6,18 @@ locally. PeerDrop provides room signaling and ICE configuration. The helper
 sends the handoff on an ordered WebRTC data channel after approval. The
 broker continues serving HTTPS and has no provider configuration.
 
-Build this command from its directory with `GOWORK=off go build -o llewm-peerdrop .`.
-Both developers need the helper only for the initial exchange. A distribution
-can omit this module and binary entirely. The
+Use the standard `llewm-orchestrate` executable on both machines. If you
+previously built the standalone helper, replace `llewm-peerdrop` in your
+commands with `llewm-orchestrate peerdrop`. The flags are the same. The
 [ordinary profile handoff](../../docs/shared-agent-broker.md#named-connection-profiles-and-expiring-credentials)
 works independently.
 
 1. The host enrolls the guest with `shared-broker-member --expires-at`, using a
    future RFC3339 timestamp, and exports a verified profile with
    `shared-broker-info --save-profile`. Use the guest's own credential.
-2. The host runs `llewm-peerdrop offer --profile red.json --token-file guest.token`.
+2. The host runs `llewm-orchestrate peerdrop offer --profile red.json --token-file guest.token`.
    Give the other developer the printed room code. Keep the host process open.
-3. The guest runs `llewm-peerdrop receive --room 123-456-789 --profile /private/pair/red.json`
+3. The guest runs `llewm-orchestrate peerdrop receive --room 123-456-789 --profile /private/pair/red.json`
    with the actual room code and a new destination in a private directory.
    Both sides can select the same alternative HTTPS signaling origin with
    `--provider`. The default is https://peerdrop.fluxwall.com.

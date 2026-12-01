@@ -1,6 +1,6 @@
 // The optional helper speaks PeerDrop room signaling and exchanges broker data
 // only over a dedicated WebRTC data channel. The broker never imports this module.
-package main
+package peerdrop
 
 import (
 	"bytes"

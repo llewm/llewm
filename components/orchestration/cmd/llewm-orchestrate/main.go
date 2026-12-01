@@ -21,6 +21,7 @@ import (
 	"github.com/llewm/llewm/components/orchestration/internal/coordination"
 	"github.com/llewm/llewm/components/orchestration/internal/transport"
 	"github.com/llewm/llewm/components/orchestration/internal/worker"
+	"github.com/llewm/llewm/components/orchestration/providers/peerdrop"
 	"github.com/llewm/llewm/components/privatestorage"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -42,6 +43,8 @@ Operator commands (local coordinator database):
   serve  --db PATH [--listen 127.0.0.1:9467] [--tls-cert PATH --tls-key PATH]
 
 Engineer commands (authenticate with a private token file):
+  peerdrop offer --profile FILE --token-file GUEST_TOKEN
+  peerdrop receive --room CODE --profile NEW_PRIVATE_PATH
   broker-info --endpoint URL --token-file PATH
   broker-request --endpoint URL --token-file PATH --file COMMAND.json
   broker-inbox SESSION_ID    read the local Codex inbox from the project root
@@ -89,6 +92,9 @@ func run(args []string, out, stderr io.Writer) error {
 		return nil
 	}
 	cmd := args[0]
+	if cmd == "peerdrop" {
+		return peerdrop.Run(args[1:], out, stderr)
+	}
 	if cmd == "broker-inbox" {
 		if len(args) != 2 || args[1] == "" || args[1] != os.Getenv("CODEX_THREAD_ID") {
 			return errors.New("broker-inbox requires exactly the current CODEX_THREAD_ID as its only argument")

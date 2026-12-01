@@ -1,4 +1,4 @@
-package main
+package peerdrop
 
 import (
 	"bufio"
@@ -110,8 +110,8 @@ func savePair(path string, h handoff) error {
 	return nil
 }
 
-func confirm(ctx context.Context, l *link, code string) error {
-	fmt.Printf("Compare with the other developer by voice or on their screen: %s\nType the matching code to approve: ", code)
+func confirm(ctx context.Context, l *link, code string, out io.Writer) error {
+	fmt.Fprintf(out, "Compare with the other developer by voice or on their screen: %s\nType the matching code to approve: ", code)
 	input := make(chan string, 1)
 	go func() {
 		line, _ := bufio.NewReader(io.LimitReader(os.Stdin, 64)).ReadString('\n')
@@ -130,12 +130,14 @@ func confirm(ctx context.Context, l *link, code string) error {
 	}
 }
 
-func run(args []string) error {
+// Run handles the interactive offer and receive commands.
+func Run(args []string, out, stderr io.Writer) error {
 	if len(args) == 0 || (args[0] != "offer" && args[0] != "receive") {
 		return errors.New("use offer --profile FILE --token-file GUEST_TOKEN or receive --room CODE --profile NEW_PRIVATE_PATH")
 	}
 	host := args[0] == "offer"
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	fs.SetOutput(stderr)
 	provider := fs.String("provider", "https://peerdrop.fluxwall.com", "PeerDrop HTTPS origin")
 	profile := fs.String("profile", "", "host's public profile or new guest profile destination")
 	token := fs.String("token-file", "", "host's private expiring guest credential file")
@@ -164,7 +166,7 @@ func run(args []string) error {
 			}
 		}
 	}
-	l, err := connect(ctx, *provider, *room, host, func(code string) { fmt.Println("PeerDrop room:", code) })
+	l, err := connect(ctx, *provider, *room, host, func(code string) { fmt.Fprintln(out, "PeerDrop room:", code) })
 	if err != nil {
 		return err
 	}
@@ -173,7 +175,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := confirm(ctx, l, code); err != nil {
+	if err := confirm(ctx, l, code, out); err != nil {
 		return err
 	}
 	if host {
@@ -194,7 +196,7 @@ func run(args []string) error {
 		if string(saved) != "saved" {
 			return errors.New("expected guest receipt")
 		}
-		fmt.Println("Guest verified the broker and saved the profile and credential.")
+		fmt.Fprintln(out, "Guest verified the broker and saved the profile and credential.")
 		return nil
 	}
 	if err := l.channel.SendText("approved"); err != nil {
@@ -214,7 +216,7 @@ func run(args []string) error {
 	if err := savePair(*profile, h); err != nil {
 		return err
 	}
-	fmt.Println("Verified broker and saved profile and private credential.")
+	fmt.Fprintln(out, "Verified broker and saved profile and private credential.")
 	if err := l.channel.SendText("saved"); err != nil {
 		return errors.New("files saved; acknowledgment uncertain")
 	}
@@ -224,11 +226,4 @@ func run(args []string) error {
 		return errors.New("files saved; host receipt uncertain")
 	}
 	return nil
-}
-
-func main() {
-	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
 }
