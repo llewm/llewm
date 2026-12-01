@@ -26,7 +26,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+var releaseVersion = "0.1.0-dev"
+
 const help = `llewm-orchestrate: manually coordinate shared agent work
+
+  --version    print the product version
 
 Operator commands (local coordinator database):
   broker-init --db PATH --project ID --machine LABEL
@@ -92,6 +96,10 @@ func run(args []string, out, stderr io.Writer) error {
 		return nil
 	}
 	cmd := args[0]
+	if cmd == "--version" && len(args) == 1 {
+		fmt.Fprintln(out, releaseVersion)
+		return nil
+	}
 	if cmd == "peerdrop" {
 		return peerdrop.Run(args[1:], out, stderr)
 	}

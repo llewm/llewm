@@ -23,6 +23,7 @@ import (
 	"github.com/llewm/llewm/components/continuity/internal/buildinfo"
 	"github.com/llewm/llewm/components/continuity/internal/database"
 	"github.com/llewm/llewm/components/continuity/internal/gitenv"
+	"github.com/llewm/llewm/components/continuity/plugins"
 )
 
 var previewVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$`)
@@ -168,36 +169,36 @@ func packagePreview(ctx context.Context, version, targetList, output string) err
 		m.Assets = append(m.Assets, asset{Name: name, Kind: kind, Target: target, SHA256: hex.EncodeToString(hash[:]), Size: int64(len(body))})
 		return nil
 	}
+	const info = "github.com/llewm/llewm/components/continuity/internal/buildinfo."
+	continuityFlags := strings.Join([]string{
+		"-X " + info + "Version=" + version,
+		"-X " + info + "Commit=" + commit,
+		"-X " + info + "BuildTime=" + m.BuildTime,
+		"-X github.com/llewm/llewm/components/continuity/plugins.ReleaseVersion=" + version,
+	}, " ")
 	for _, target := range targets {
 		osName, arch, _ := strings.Cut(target, "/")
-		binaryName := "llewm"
-		if osName == "windows" {
-			binaryName += ".exe"
-		}
-		binaryPath := filepath.Join(stage, binaryName)
-		ldflags := "-X github.com/llewm/llewm/components/continuity/internal/buildinfo.Version=" + version + " -X github.com/llewm/llewm/components/continuity/internal/buildinfo.Commit=" + commit + " -X github.com/llewm/llewm/components/continuity/internal/buildinfo.BuildTime=" + m.BuildTime
-		command := exec.CommandContext(ctx, "go", "build", "-trimpath", "-buildvcs=true", "-ldflags", ldflags, "-o", binaryPath, "./cmd/llewm")
-		command.Dir = module
-		for _, entry := range gitenv.Environ() {
-			name, _, _ := strings.Cut(entry, "=")
-			if name != "GOOS" && name != "GOARCH" && name != "CGO_ENABLED" && name != "GOFLAGS" && name != "GOWORK" {
-				command.Env = append(command.Env, entry)
+		files := map[string][]byte{"INSTALL.txt": []byte(installText), "LICENSE": license, "THIRD_PARTY_NOTICES.txt": notices}
+		modes := map[string]fs.FileMode{}
+		for _, spec := range []struct{ name, dir, flags string }{
+			{"llewm", module, continuityFlags},
+			{"llewm-orchestrate", filepath.Join(module, "..", "orchestration"), "-X main.releaseVersion=" + version},
+		} {
+			filename := spec.name
+			if osName == "windows" {
+				filename += ".exe"
 			}
+			path := filepath.Join(stage, filename)
+			files[filename], err = buildBinary(ctx, spec.dir, spec.name, spec.flags, osName, arch, path)
+			if err != nil {
+				return err
+			}
+			if err = os.Remove(path); err != nil {
+				return err
+			}
+			modes[filename] = 0o755
 		}
-		command.Env = append(command.Env, "GOOS="+osName, "GOARCH="+arch, "CGO_ENABLED=0", "GOWORK=off")
-		command.Stdout, command.Stderr = os.Stdout, os.Stderr
-		fmt.Fprintln(os.Stderr, "Building", target)
-		if err := command.Run(); err != nil {
-			return fmt.Errorf("build %s: %w", target, err)
-		}
-		binary, err := os.ReadFile(binaryPath)
-		if err != nil {
-			return err
-		}
-		if err := addAsset("llewm-"+version+"-"+osName+"-"+arch+".zip", "binary-bundle", target, map[string][]byte{binaryName: binary, "INSTALL.txt": []byte(installText), "LICENSE": license, "THIRD_PARTY_NOTICES.txt": notices}, map[string]fs.FileMode{binaryName: 0o755}); err != nil {
-			return err
-		}
-		if err := os.Remove(binaryPath); err != nil {
+		if err := addAsset("llewm-"+version+"-"+osName+"-"+arch+".zip", "binary-bundle", target, files, modes); err != nil {
 			return err
 		}
 	}
@@ -254,6 +255,24 @@ func packagePreview(ctx context.Context, version, targetList, output string) err
 	return nil
 }
 
+func buildBinary(ctx context.Context, componentDir, commandName, ldflags, osName, arch, binaryPath string) ([]byte, error) {
+	command := exec.CommandContext(ctx, "go", "build", "-trimpath", "-buildvcs=true", "-ldflags", ldflags, "-o", binaryPath, "./cmd/"+commandName)
+	command.Dir = componentDir
+	for _, entry := range gitenv.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if name != "GOOS" && name != "GOARCH" && name != "CGO_ENABLED" && name != "GOFLAGS" && name != "GOWORK" {
+			command.Env = append(command.Env, entry)
+		}
+	}
+	command.Env = append(command.Env, "GOOS="+osName, "GOARCH="+arch, "CGO_ENABLED=0", "GOWORK=off")
+	command.Stdout, command.Stderr = os.Stdout, os.Stderr
+	fmt.Fprintln(os.Stderr, "Building", commandName, osName+"/"+arch)
+	if err := command.Run(); err != nil {
+		return nil, fmt.Errorf("build %s for %s: %w", commandName, osName+"/"+arch, err)
+	}
+	return os.ReadFile(binaryPath)
+}
+
 func validPreviewVersion(value string) bool {
 	if !previewVersion.MatchString(value) {
 		return false
@@ -285,17 +304,9 @@ func pluginFiles(root, metadata, version string, paths []string) (map[string][]b
 		if err != nil {
 			return nil, err
 		}
-		if filepath.ToSlash(rel) == metadata {
-			var value map[string]any
-			if err := json.Unmarshal(body, &value); err != nil {
-				return nil, err
-			}
-			value["version"] = version
-			body, err = json.MarshalIndent(value, "", "  ")
-			if err != nil {
-				return nil, err
-			}
-			body = append(body, '\n')
+		body, err = plugins.StampVersion("llewm/"+rel, body, version)
+		if err != nil {
+			return nil, err
 		}
 		files["llewm/"+filepath.ToSlash(rel)] = body
 	}

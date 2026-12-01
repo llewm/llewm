@@ -225,7 +225,7 @@ asset size and SHA-256 when an artifact is supplied, and compares commit identit
 `different_target` does not assert that an arbitrary manifest is newer or is the
 latest release. Publisher authentication remains `not_verified`: a checksum
 supplied alongside an archive detects corruption but does not authenticate it.
-Verify publisher provenance and any published signatures separately. Reject an
+For a signed candidate, use the [preview installer](preview-distribution.md#signed-release-candidates) to verify the pinned publisher workflow and tag. For other bundles, verify publisher provenance and any published signatures separately. Reject an
 unavailable platform or missing trustworthy release metadata; do not fabricate a
 download URL, signature, stable release or qualification claim.
 

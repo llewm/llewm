@@ -55,7 +55,11 @@ func TestPluginPackagingOnlyUsesTrackedFilesAndStampsVersion(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "private-token"), []byte("do not ship"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	files, err := pluginFiles(root, ".codex-plugin/plugin.json", "0.1.0-preview.1", []string{".codex-plugin/plugin.json"})
+	launch := `{"mcpServers":{"continuity":{"command":"llewm","env":{"LLEWM_PLUGIN_VERSION":"source-version"}}},"extra":true}`
+	if err := os.WriteFile(filepath.Join(root, ".mcp.json"), []byte(launch), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files, err := pluginFiles(root, ".codex-plugin/plugin.json", "0.1.0-preview.1", []string{".codex-plugin/plugin.json", ".mcp.json"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +67,21 @@ func TestPluginPackagingOnlyUsesTrackedFilesAndStampsVersion(t *testing.T) {
 	if err := json.Unmarshal(files["llewm/.codex-plugin/plugin.json"], &value); err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 1 || value["version"] != "0.1.0-preview.1" {
+	var mcp struct {
+		Extra   bool
+		Servers map[string]struct {
+			Command string
+			Env     map[string]string
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(files["llewm/.mcp.json"], &mcp); err != nil {
+		t.Fatal(err)
+	}
+	server := mcp.Servers["continuity"]
+	if !mcp.Extra || server.Command != "llewm" || server.Env["LLEWM_PLUGIN_VERSION"] != "0.1.0-preview.1" {
+		t.Fatalf("bad plugin launch: %+v", mcp)
+	}
+	if len(files) != 2 || value["version"] != "0.1.0-preview.1" {
 		t.Fatalf("bad plugin: %#v", files)
 	}
 	body, err := os.ReadFile(metadata)

@@ -1,0 +1,96 @@
+name: Signed preview candidate
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    if: github.repository == 'llewm/llewm' && github.ref_type == 'tag' && github.ref_protected
+    environment: preview-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check candidate tag
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.(0|[1-9][0-9]*)$ ]]
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: components/continuity/go.mod
+          cache: false
+      - run: python3 components/continuity/scripts/dependency-notices.py --check
+      - name: Build candidate
+        working-directory: components/continuity
+        run: go run ./cmd/package-preview --version "${GITHUB_REF_NAME#v}" --targets all --output "$RUNNER_TEMP/candidate"
+      - name: Attest manifest
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: ${{ runner.temp }}/candidate/manifest.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: preview-candidate
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+
+  install:
+    needs: candidate
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: preview-candidate
+          path: candidate
+      - name: Verify shell install and removal
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          installer=components/continuity/distribution/install-preview.sh
+          dest="$RUNNER_TEMP/verified-bin"
+          "$installer" "$GITHUB_REF_NAME" --bundle candidate --bin-dir "$dest"
+          "$dest/llewm" version --output json | jq -e --arg version "${GITHUB_REF_NAME#v}" --arg sha "$GITHUB_SHA" '.application_version == $version and .git_commit == $sha and .build_dirty == false'
+          "$installer" "$GITHUB_REF_NAME" --bundle candidate --bin-dir "$dest" --uninstall
+          test ! -e "$dest/llewm"
+          "$installer" "$GITHUB_REF_NAME" --bundle candidate --bin-dir "$dest" --component llewm-orchestrate
+          test "$("$dest/llewm-orchestrate" --version)" = "${GITHUB_REF_NAME#v}"
+          "$installer" "$GITHUB_REF_NAME" --bundle candidate --bin-dir "$dest" --component llewm-orchestrate --uninstall
+          test ! -e "$dest/llewm-orchestrate"
+      - name: Verify PowerShell install and removal
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = './components/continuity/distribution/install-preview.ps1'
+          $dest = Join-Path $env:RUNNER_TEMP 'verified-bin'
+          & $installer $env:GITHUB_REF_NAME --bundle candidate --bin-dir $dest
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $binary = Join-Path $dest 'llewm.exe'
+          $info = & $binary version --output json | ConvertFrom-Json
+          if ($LASTEXITCODE -or $info.application_version -ne $env:GITHUB_REF_NAME.Substring(1) -or $info.git_commit -ne $env:GITHUB_SHA -or $info.build_dirty -ne $false) { throw 'Unexpected installed identity' }
+          & $installer $env:GITHUB_REF_NAME --bundle candidate --bin-dir $dest --uninstall
+          if ($LASTEXITCODE -or (Test-Path $binary)) { throw 'Removal failed' }
+
+          & $installer $env:GITHUB_REF_NAME --bundle candidate --bin-dir $dest --component llewm-orchestrate
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $broker = Join-Path $dest 'llewm-orchestrate.exe'
+          if ((& $broker --version) -ne $env:GITHUB_REF_NAME.Substring(1)) { throw 'Unexpected orchestration version' }
+          & $installer $env:GITHUB_REF_NAME --bundle candidate --bin-dir $dest --component llewm-orchestrate --uninstall
+          if ($LASTEXITCODE -or (Test-Path $broker)) { throw 'Orchestration removal failed' }

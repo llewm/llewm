@@ -37,6 +37,10 @@ func bundled(assets fs.FS, transform func(map[string][]byte)) (Package, error) {
 		if err != nil {
 			return err
 		}
+		data, err = plugins.StampVersion(path, data, plugins.ReleaseVersion)
+		if err != nil {
+			return err
+		}
 		if path == "LICENSE" {
 			p.Files["plugins/codex/LICENSE"] = data
 			p.Files["plugins/claude-code/LICENSE"] = data

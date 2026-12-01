@@ -10,6 +10,10 @@ upgrades of an existing orchestration installation. Continuity-only and audit-on
 installations do not require it. Installing the executable does not authorize
 starting a broker, creating credentials, registering hooks, or exposing a listener.
 
+The [signed preview installer](../../continuity/docs/preview-distribution.md#signed-release-candidates)
+selects orchestration with `--component llewm-orchestrate`. Check its product
+version with `llewm-orchestrate --version`.
+
 ## Source installation
 
 Use the same selected, qualified source revision as the other Llewm components,

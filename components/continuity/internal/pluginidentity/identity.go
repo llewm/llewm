@@ -45,6 +45,10 @@ func Expected(client string) (map[string][]byte, error) {
 		if err != nil {
 			return err
 		}
+		b, err = plugins.StampVersion(path, b, plugins.ReleaseVersion)
+		if err != nil {
+			return err
+		}
 		result[strings.TrimPrefix(path, prefix+"/")] = b
 		return nil
 	})
