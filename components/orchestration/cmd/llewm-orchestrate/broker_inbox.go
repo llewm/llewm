@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/llewm/llewm/components/orchestration/internal/coordination"
@@ -126,5 +129,58 @@ func readInbox(ctx context.Context, path string, cursor hookCursor, waitSeconds 
 		if waitSeconds == 0 && len(feed.Events) < 100 {
 			return nil
 		}
+	}
+}
+
+// Each listener starts at zero: acknowledged messages are excluded by the
+// broker. Only the running process keeps a cursor for already emitted lines.
+func localTaskListener(ctx context.Context, endpoint, tokenFile, session, task string, takeover bool, out io.Writer) error {
+	if err := transport.ValidateLocalEndpoint(endpoint); err != nil {
+		return err
+	}
+	token, err := readPrivateToken(tokenFile)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	request := func(ctx context.Context, path string, input, output any) error {
+		body, err := json.Marshal(input)
+		if err != nil {
+			return err
+		}
+		data, err := transport.Request(ctx, endpoint, token, "POST", path, body, nil)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(data, output)
+	}
+	claim := coordination.BrokerCommand{SchemaVersion: 1, Action: "listen", RequestID: rand.Text(), SessionID: session, TaskID: task, Takeover: takeover}
+	var receipt coordination.BrokerReceipt
+	if err := request(ctx, "/v1/broker/commands", claim, &receipt); err != nil {
+		return err
+	}
+	defer func() {
+		releaseCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		release := coordination.BrokerCommand{SchemaVersion: 1, Action: "unlisten", RequestID: rand.Text(), SessionID: session, TaskID: task, ListenerID: claim.RequestID}
+		// A fenced listener cannot release its successor's claim.
+		_ = request(releaseCtx, "/v1/broker/commands", release, &coordination.BrokerReceipt{})
+	}()
+	q := coordination.BrokerQuery{Inbox: "pending", SessionID: session, TaskID: task, ListenerID: claim.RequestID, BrokerID: receipt.BrokerID, WaitSeconds: 20}
+	for {
+		var feed coordination.BrokerFeed
+		if err := request(ctx, "/v1/broker/pull", q, &feed); err != nil {
+			return err
+		}
+		if feed.Broker.ID != receipt.BrokerID || feed.TaskID != task || feed.NextAfter < q.After {
+			return errors.New("task listener response scope or cursor mismatch")
+		}
+		for _, event := range feed.Events {
+			if err := json.NewEncoder(out).Encode(event); err != nil {
+				return err
+			}
+		}
+		q.After = feed.NextAfter
 	}
 }

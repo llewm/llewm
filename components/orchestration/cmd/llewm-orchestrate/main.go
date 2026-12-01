@@ -51,6 +51,7 @@ Engineer commands (authenticate with a private token file):
   peerdrop receive --room CODE --profile NEW_PRIVATE_PATH
   broker-info --endpoint URL --token-file PATH
   broker-request --endpoint URL --token-file PATH --file COMMAND.json
+  broker-listen --endpoint URL --token-file PATH --session ID --task ID [--takeover]
   broker-inbox SESSION_ID    read the local Codex inbox from the project root
   broker-pull --endpoint URL --token-file PATH --file QUERY.json
   broker-mcp --endpoint URL --token-file PATH (--session ID | --session-env VAR) --agent LABEL [--task ID]
@@ -145,6 +146,7 @@ func run(args []string, out, stderr io.Writer) error {
 	project := flags.String("project", "", "broker project identifier (required for shared clients)")
 	session := flags.String("session", "", "actual client session identifier")
 	task := flags.String("task", "", "advisory task identifier")
+	takeover := flags.Bool("takeover", false, "replace the active local task listener")
 	cursorFile := flags.String("cursor-file", "", "private per-session hook cursor file")
 	cursorDir := flags.String("cursor-dir", "", "private directory for hook cursors derived from each envelope's session_id and the task")
 	sessionEnv := flags.String("session-env", "", "environment variable holding the actual client session identifier, when --session is not given")
@@ -163,6 +165,9 @@ func run(args []string, out, stderr io.Writer) error {
 	}
 	if flags.NArg() != 0 {
 		return errors.New("unexpected positional arguments")
+	}
+	if *takeover && (sharedBroker || cmd != "broker-listen") {
+		return errors.New("--takeover applies only to local broker-listen")
 	}
 	if *proxyLoopback && (!sharedBroker || cmd != "broker-serve") {
 		return errors.New("--proxy-loopback is only supported by shared-broker-serve")
@@ -216,7 +221,13 @@ func run(args []string, out, stderr io.Writer) error {
 	}
 	switch cmd {
 	case "broker-listen":
-		if !sharedBroker || *profile == "" || *session == "" || *cursorFile == "" {
+		if !sharedBroker {
+			if *session == "" || *task == "" || *cursorFile != "" {
+				return errors.New("broker-listen requires --session and --task; pending messages are held on the broker")
+			}
+			return localTaskListener(ctx, *endpoint, *tokenFile, *session, *task, *takeover, out)
+		}
+		if *profile == "" || *session == "" || *cursorFile == "" {
 			return errors.New("shared-broker-listen requires --profile, --session and --cursor-file; include --task when registered with a task")
 		}
 		token, err := readPrivateToken(*tokenFile)

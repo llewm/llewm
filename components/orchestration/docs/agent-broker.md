@@ -182,6 +182,45 @@ Messages supply context and requests, not permission. An agent must apply its
 current instructions and authorization before acting. Publishing does not launch
 an agent, interrupt a client, modify task selection or change reviewed assignments.
 
+## Task inbox and cross-client handoff
+
+On the same local broker, Claude Code, Codex and other clients use their own
+session IDs and the same stable task ID. In a fresh client:
+
+1. Recover the Continuity checkpoint using `llewm bootstrap --task-id TASK`
+   or `continuity_bootstrap` with that task ID. Read the unfinished action.
+2. Publish active `broker_state` with `task_id: TASK`. With the local adapter,
+   `broker_pull` with `{"inbox":"pending","after":0}` reads unacknowledged
+   messages addressed to this session or its bound task. The same JSON works
+   with `broker-pull` when you add your own `session_id`. Pages contain at most
+   16 messages. Pass the returned broker ID and next offset to page further.
+3. Acknowledge an inspected message with `broker_ack` and its event ID.
+   A task ack applies once across the task, including after a broker restart.
+   `{"inbox":"acknowledged","after":0}` returns addressed messages with their
+   first ack ID, authenticated engineer, registered client label and session ID.
+   Unfinished work remains in the checkpoint. Direct messages stay with their
+   named recipient. Broadcasts remain available in the ordinary feed.
+4. To stream pending and newly arriving addressed messages from a shell or
+   client monitor, run:
+
+   ```sh
+   llewm-orchestrate broker-listen --endpoint http://127.0.0.1:9468 \
+     --token-file .llewm/orchestration/local/engineer.token --session SESSION --task TASK
+   ```
+
+   Joining a task leaves the current listener running. Add `--takeover` to
+   replace it explicitly. The previous listener exits on its next broker read.
+   Stopping the listener normally releases its claim. After a crash, use
+   explicit takeover. Ending a session or moving it to another task releases
+   its claim. Each new listener starts at zero, including still-unacknowledged
+   messages that an earlier process printed. An already returned line can be
+   in flight during a takeover; use the stable event ID when acknowledging it.
+
+Upgrade the local broker before enabling these modes in clients. Existing
+messages and acknowledgments contribute to the inbox. The broker builds its
+acknowledgment lookup index when opening the database. The ordinary feed and
+shared HTTPS broker keep their existing cursor semantics.
+
 ## Cursors and bounded waits
 
 A feed includes `broker.id`, `next_after`, up to 100 matching events, a snapshot

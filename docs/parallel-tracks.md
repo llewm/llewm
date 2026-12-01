@@ -49,6 +49,11 @@ Continuity owns durable project context. Orchestration provides the work coordin
 5. Complete a task only when its work and required checks are done. A terminal
    checkpoint does not create another open action from its follow-up prose.
 
+For a switch between Claude Code and Codex on a configured local broker,
+recover the checkpoint by task ID, bind the new session to that task, and
+read its pending inbox from zero. Take over continuous listening only for an
+intentional handoff. See [task inbox and cross-client handoff](../components/orchestration/docs/agent-broker.md#task-inbox-and-cross-client-handoff).
+
 When a task advances a roadmap node, bind them explicitly if their IDs differ.
 Roadmap status and task status remain separate; finishing one does not automatically
 finish the other. See [track continuity](../components/continuity/docs/track-continuity.md)

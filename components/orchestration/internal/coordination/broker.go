@@ -60,6 +60,9 @@ func openBroker(path string, create bool, project, machine, scope string) (*Stor
 	if create {
 		_, err = s.db.Exec("INSERT INTO broker VALUES(?,?,?)", randomID(), project, machine)
 	}
+	if err == nil && scope == "machine" {
+		_, err = s.db.Exec("CREATE INDEX IF NOT EXISTS inbox_ack ON messages(json_extract(body,'$.command.reply_to'), sequence) WHERE " + ackFilter)
+	}
 	if err == nil {
 		var identity BrokerIdentity
 		identity, err = s.brokerIdentity(context.Background())
@@ -87,6 +90,7 @@ func (s *Store) BrokerInfo(ctx context.Context, token string) (BrokerIdentity, e
 
 // Session labels and claimed task/scope are advisory observations, never locks.
 type BrokerSession struct {
+	ListenerID string    `json:"listener_id,omitempty"`
 	Cleared    bool      `json:"cleared,omitempty"`
 	ID         string    `json:"id"`
 	Actor      string    `json:"actor"`
@@ -101,6 +105,8 @@ type BrokerSession struct {
 }
 
 type BrokerCommand struct {
+	ListenerID      string   `json:"listener_id,omitempty"` // claim being released
+	Takeover        bool     `json:"takeover,omitempty"`
 	ClientLifecycle string   `json:"client_lifecycle,omitempty"` // clear or resume, observed by the local client hook
 	SchemaVersion   int      `json:"schema_version"`
 	RequestID       string   `json:"request_id"`
@@ -131,14 +137,18 @@ type BrokerReceipt struct {
 }
 
 type BrokerEvent struct {
-	Sequence int64         `json:"sequence"`
-	ID       string        `json:"id"`
-	Actor    string        `json:"actor"`
-	At       time.Time     `json:"at"`
-	Command  BrokerCommand `json:"command"`
+	AcknowledgedBy *BrokerAcknowledgment `json:"acknowledged_by,omitempty"` // inbox projection only
+	Client         string                `json:"client,omitempty"`          // registered client at acknowledgment time
+	Sequence       int64                 `json:"sequence"`
+	ID             string                `json:"id"`
+	Actor          string                `json:"actor"`
+	At             time.Time             `json:"at"`
+	Command        BrokerCommand         `json:"command"`
 }
 
 type BrokerQuery struct {
+	Inbox        string `json:"inbox,omitempty"` // pending or acknowledged addressed messages
+	ListenerID   string `json:"listener_id,omitempty"`
 	After        int64  `json:"after"`
 	BrokerID     string `json:"broker_id,omitempty"`
 	SessionID    string `json:"session_id"`
@@ -183,6 +193,12 @@ func cleanBrokerCommand(c BrokerCommand) (BrokerCommand, error) {
 		}
 		c.Refs[i] = cleanString(ref)
 	}
+	if (c.Action == "unlisten") != (c.ListenerID != "") || c.ListenerID != "" && !safeID(c.ListenerID) {
+		return c, errors.New("unlisten requires the current listener ID")
+	}
+	if c.Takeover && c.Action != "listen" {
+		return c, errors.New("takeover requires listen")
+	}
 	switch c.ClientLifecycle {
 	case "":
 	case "clear":
@@ -212,6 +228,10 @@ func cleanBrokerCommand(c BrokerCommand) (BrokerCommand, error) {
 		}
 		if c.ToSession != "" || c.ToTask != "" || c.ReplyTo != "" {
 			return c, errors.New("state does not accept message routing fields")
+		}
+	case "listen", "unlisten":
+		if c.TaskID == "" || c.KeepTask || c.Resume || c.Agent != "" || c.Machine != "" || c.State != "" || c.TTLSeconds != 0 || c.ToSession != "" || c.ToTask != "" || c.ReplyTo != "" || c.Text != "" || len(c.Refs) > 0 {
+			return c, errors.New("listen requires a bound task and no message or state fields")
 		}
 	case "message", "ack":
 		if c.KeepTask || c.Resume || c.State != "" || c.Agent != "" || c.Machine != "" || c.TTLSeconds != 0 || (c.ToSession != "" && c.ToTask != "") {
@@ -276,6 +296,9 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 	identity, err := s.brokerIdentity(ctx)
 	if err != nil {
 		return empty, err
+	}
+	if identity.Scope == "shared" && (c.Action == "listen" || c.Action == "unlisten") {
+		return empty, errors.New("task listening requires a local broker")
 	}
 	if identity.Scope == "shared" && c.ClientLifecycle != "" {
 		return empty, errors.New("client lifecycle is local to the machine broker")
@@ -357,6 +380,9 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 			c.Refs = previous.Refs
 		}
 		session := BrokerSession{Cleared: c.ClientLifecycle == "clear", ID: c.SessionID, Actor: m.ID, TaskID: c.TaskID, Agent: c.Agent, Machine: c.Machine, State: c.State, Summary: c.Text, Refs: c.Refs, UpdatedAt: now, ValidUntil: now.Add(time.Duration(c.TTLSeconds) * time.Second)}
+		if c.State == "active" && previous.TaskID == c.TaskID {
+			session.ListenerID = previous.ListenerID
+		}
 		body, _ := json.Marshal(session)
 		if len(body) > 32<<10 {
 			return empty, errors.New("session state exceeds 32 KiB")
@@ -364,6 +390,12 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 		if _, err = tx.ExecContext(ctx, "INSERT INTO sessions VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", c.SessionID, m.ID, string(body)); err != nil {
 			return empty, err
 		}
+	}
+	if c.Action == "listen" || c.Action == "unlisten" {
+		if err := claimListener(ctx, tx, c, previous); err != nil {
+			return empty, err
+		}
+		c.ToSession = c.SessionID
 	}
 	if c.ReplyTo != "" {
 		parent, e := loadBrokerEvent(ctx, tx, c.ReplyTo)
@@ -381,6 +413,15 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 		}
 		if c.ToSession != "" || c.ToTask != "" {
 			return empty, errors.New("replies route to the original sender; omit recipients")
+		}
+		if c.Action == "ack" && parent.Command.ToTask != "" && identity.Scope == "machine" {
+			var acknowledged bool
+			if err := tx.QueryRowContext(ctx, hasAckSQL, c.ReplyTo).Scan(&acknowledged); err != nil {
+				return empty, err
+			}
+			if acknowledged {
+				return empty, errors.New("task message already acknowledged")
+			}
 		}
 		if parent.Command.TaskID != "" {
 			c.ToTask = parent.Command.TaskID
@@ -404,6 +445,9 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 		return empty, err
 	}
 	event := BrokerEvent{Sequence: seq, ID: id, Actor: m.ID, At: now, Command: c}
+	if c.Action == "ack" && identity.Scope == "machine" {
+		event.Client = previous.Agent
+	}
 	receipt := BrokerReceipt{SchemaVersion: 1, BrokerID: identity.ID, ID: id, Sequence: seq, Status: "locally_stored", TaskID: c.TaskID}
 	if identity.Scope == "machine" && c.ToTask != "" {
 		var bound bool
@@ -441,6 +485,12 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 // Waiting holds no transaction/connection, so writers and other processes proceed.
 // Timed rechecks also see commits from another process; no in-memory wakeup is authority.
 func (s *Store) BrokerPull(ctx context.Context, token string, q BrokerQuery) (BrokerFeed, error) {
+	if q.Inbox != "" && (s.brokerScope != "machine" || q.Inbox != "pending" && q.Inbox != "acknowledged" || q.ReplyTo != "" || q.WatchSession != "" || q.Inbox == "acknowledged" && q.WaitSeconds != 0) {
+		return BrokerFeed{}, errors.New("local inbox must be pending or acknowledged; acknowledged is a snapshot")
+	}
+	if q.ListenerID != "" && (q.Inbox != "pending" || q.TaskID == "" || !safeID(q.ListenerID)) {
+		return BrokerFeed{}, errors.New("listener requires pending inbox and task")
+	}
 	if q.After < 0 || q.WaitSeconds < 0 || q.WaitSeconds > 20 || !safeID(q.SessionID) {
 		return BrokerFeed{}, errors.New("valid session_id, nonnegative after and wait_seconds 0..20 required")
 	}
@@ -559,6 +609,18 @@ func (s *Store) brokerSnapshot(ctx context.Context, token string, q BrokerQuery)
 	}
 	if q.After > high {
 		return out, errors.New("cursor exceeds broker history; check broker identity")
+	}
+	if q.Inbox != "" {
+		if own.Cleared {
+			return out, ErrClearedSession
+		}
+		if own.State != "active" {
+			return out, errors.New("bind an active session before reading its inbox")
+		}
+		if q.ListenerID != "" && own.ListenerID != q.ListenerID {
+			return out, errors.New("listener replaced or task binding ended")
+		}
+		return inboxSnapshot(ctx, tx, q, high, out)
 	}
 	// Filter in SQL so unrelated traffic cannot starve a waiter. A page ends at
 	// its last event when full; otherwise it covers the snapshot's high watermark.

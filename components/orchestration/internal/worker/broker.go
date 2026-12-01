@@ -30,6 +30,7 @@ type brokerAdapter struct {
 }
 
 const BrokerInstructions = `This adapter exchanges machine-local project messages and advisory state for this already-running session. It cannot launch agents, run commands or grant shared work claims.
+Recover unfinished work using continuity_bootstrap with the exact task_id, or llewm bootstrap --task-id ID. After binding, call broker_pull with inbox "pending" and after 0 to see unacknowledged messages for this task or this session. Use inbox "acknowledged" to inspect receipts. No predecessor cursor or session ID is needed. Starting a listener requires broker-listen; use --takeover only for an intentional listener handoff.
 Bind the current task with broker_state task_id at startup or on a task switch. Omit task_id on subsequent heartbeats. Start a separate pull cursor for each binding; use after zero for a new task.
 Call broker_state at startup and natural work/hook boundaries with a concise current scope and repository-relative references. Use ended only when this actual session ends; set resume on active state when this same session resumes after ending. After /clear, reconnect MCP using the new session ID, then bind the current task. Expired contact is uncertainty, never completion or released authority.
 Call broker_pull at work boundaries. Save broker.id and next_after together in your task checkpoint; reuse the same session/task and query filters with that cursor. A fresh cursor starts at zero and may repeat messages. Explicitly acknowledge actionable messages after inspecting them; delivery is not acknowledgment or authorization.
@@ -179,6 +180,7 @@ func (a *brokerAdapter) ack(ctx context.Context, req *mcp.CallToolRequest, in Br
 }
 
 type BrokerPullInput struct {
+	Inbox        string `json:"inbox,omitempty" jsonschema:"Local task handoff: pending or acknowledged addressed messages. Start at after zero."`
 	BrokerID     string `json:"broker_id,omitempty"`
 	After        int64  `json:"after"`
 	ReplyTo      string `json:"reply_to,omitempty"`
@@ -191,7 +193,7 @@ func (a *brokerAdapter) pull(ctx context.Context, req *mcp.CallToolRequest, in B
 	if err := a.checkSession(req); err != nil {
 		return nil, out, err
 	}
-	q := coordination.BrokerQuery{BrokerID: in.BrokerID, After: in.After, SessionID: a.config.SessionID, TaskID: a.config.TaskID, ReplyTo: in.ReplyTo, WatchSession: in.WatchSession, WaitSeconds: in.WaitSeconds}
+	q := coordination.BrokerQuery{Inbox: in.Inbox, BrokerID: in.BrokerID, After: in.After, SessionID: a.config.SessionID, TaskID: a.config.TaskID, ReplyTo: in.ReplyTo, WatchSession: in.WatchSession, WaitSeconds: in.WaitSeconds}
 	err := a.request(ctx, http.MethodPost, "/v1/broker/pull", q, &out)
 	if err == nil && out.SessionCleared {
 		return nil, coordination.BrokerFeed{}, coordination.ErrClearedSession
