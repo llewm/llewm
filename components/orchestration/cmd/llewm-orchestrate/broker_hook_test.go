@@ -378,6 +378,18 @@ func TestBrokerHookPreservesTaskAndSerializesEndResume(t *testing.T) {
 	if err != nil || !feed.SessionCleared {
 		t.Fatalf("clear missing: %+v %v", feed, err)
 	}
+	// A new Claude identity cannot infer which task to inherit on a shared
+	// checkout. Explain the recovery even if its project inbox is empty.
+	out.Reset()
+	clearStart := `{"hook_event_name":"SessionStart","session_id":"new-session","source":"clear"}`
+	newCursors := filepath.Join(t.TempDir(), "claude")
+	if err := brokerHook(context.Background(), server.URL, tokenPath, "claude-code", "", "active", "", newCursors, strings.NewReader(clearStart), &out); err != nil || !strings.Contains(out.String(), "no task binding after /clear") || !strings.Contains(out.String(), "broker_state") {
+		t.Fatalf("unbound clear startup: %q, %v", out.String(), err)
+	}
+	out.Reset()
+	if err := brokerHook(context.Background(), server.URL, tokenPath, "claude-code", "task", "active", "", newCursors, strings.NewReader(clearStart), &out); err != nil || strings.Contains(out.String(), "no task binding") {
+		t.Fatalf("bound clear startup: %q, %v", out.String(), err)
+	}
 	if err := emit(`{"hook_event_name":"SessionStart","session_id":"session","source":"resume"}`); err != nil {
 		t.Fatal(err)
 	}

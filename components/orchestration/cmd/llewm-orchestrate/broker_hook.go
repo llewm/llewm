@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/llewm/llewm/components/orchestration/internal/coordination"
@@ -149,6 +150,10 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 	if feed.TaskID != "" && feed.TaskID != receipt.TaskID {
 		return errors.New("session task changed before pull; cursor not advanced")
 	}
+	var hints []string
+	if event.Name == "SessionStart" && event.Source == "clear" && receipt.TaskID == "" {
+		hints = append(hints, fmt.Sprintf("Local broker session %s has no task binding after /clear. To resume task messages and acknowledgments, recover the intended task ID from your handoff, reconnect the broker MCP adapter for this session, then call broker_state with that task_id and state active. Read broker_pull with inbox pending and after 0 for outstanding messages.", event.SessionID))
+	}
 	for _, delivery := range feed.Events {
 		if delivery.Command.SessionID == event.SessionID || delivery.Command.Action != "message" && delivery.Command.Action != "ack" {
 			continue
@@ -163,12 +168,15 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 			samePath(tokenPath, filepath.Join(localBrokerDir, "engineer.token")) {
 			hint = fmt.Sprintf("Local broker inbox for Codex session %s has new messages or acknowledgments. From the project root run llewm-orchestrate broker-inbox %s with a command approval prefix including this session ID. Reading does not acknowledge messages.", event.SessionID, event.SessionID)
 		}
-		if err = json.NewEncoder(out).Encode(map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": event.Name, "additionalContext": hint}}); err != nil {
-			return err
-		}
+		hints = append(hints, hint)
 		// Older brokers return whole feed pages. Keep later deliveries for subsequent hints.
 		feed.NextAfter = delivery.Sequence
 		break
+	}
+	if len(hints) > 0 {
+		if err = json.NewEncoder(out).Encode(map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": event.Name, "additionalContext": strings.Join(hints, "\n")}}); err != nil {
+			return err
+		}
 	}
 	cursor.BrokerID = feed.Broker.ID
 	cursor.After = feed.NextAfter
