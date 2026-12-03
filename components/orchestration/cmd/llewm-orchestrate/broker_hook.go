@@ -169,11 +169,16 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 		if err != nil {
 			return err
 		}
-		hint := fmt.Sprintf("Local broker delivery for session %s. Call broker_pull with %s to read it. Reading does not acknowledge it.", event.SessionID, args)
+		kind := "message"
+		if delivery.Command.Action == "ack" {
+			kind = "acknowledgment"
+		}
+		notice := fmt.Sprintf("Local broker %s %s from session %s for session %s.", kind, delivery.ID, delivery.Command.SessionID, event.SessionID)
+		hint := fmt.Sprintf("%s Call broker_pull with %s to read it. Reading does not acknowledge it.", notice, args)
 		if agent == "codex" && task == "" && endpoint == localBrokerEndpoint &&
 			samePath(cursorDir, filepath.Join(localBrokerDir, "hook-cursors", "codex")) &&
 			samePath(tokenPath, filepath.Join(localBrokerDir, "engineer.token")) {
-			hint = fmt.Sprintf("Local broker inbox for Codex session %s has new messages or acknowledgments. From the project root run llewm-orchestrate broker-inbox %s with a command approval prefix including this session ID. Reading does not acknowledge messages.", event.SessionID, event.SessionID)
+			hint = fmt.Sprintf("%s From the project root run llewm-orchestrate broker-inbox %s with a command approval prefix including this session ID. Reading does not acknowledge messages.", notice, event.SessionID)
 		}
 		hints = append(hints, hint)
 		// Older brokers return whole feed pages. Keep later deliveries for subsequent hints.

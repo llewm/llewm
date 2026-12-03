@@ -90,7 +90,7 @@ inbox cursor.
 
 After `/clear`, a task-unbound Claude Code session receives a startup notice explaining how to reconnect and bind the task from its handoff.
 
-Claude Code hook hints include the broker ID and cursor for one delivery. Use the supplied `broker_pull` arguments to read that message or acknowledgment, even in a fresh session. The `notification` inbox omits heartbeats and session snapshots. Reading leaves acknowledgment explicit. With an older broker, the hint supplies a cursor immediately before the delivery for an ordinary feed read.
+Local hook hints identify the event as a message or acknowledgment and give its event ID and sending session. Claude Code hints also include the broker ID and cursor for that delivery. Use the supplied `broker_pull` arguments to read that message or acknowledgment, even in a fresh session. The `notification` inbox omits heartbeats and session snapshots. Reading leaves acknowledgment explicit. With an older broker, the hint supplies a cursor immediately before the delivery for an ordinary feed read.
 
 For the standard local Codex hook, run `llewm-orchestrate broker-inbox SESSION_ID`
 from the project root, using the literal thread ID from the hint. The command

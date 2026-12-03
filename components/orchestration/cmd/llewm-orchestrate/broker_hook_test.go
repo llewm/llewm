@@ -85,6 +85,9 @@ func TestBrokerCLIAndHookCycle(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &notification); err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(notification.Output.Hint, "message "+message.ID+" from session other") || strings.Contains(notification.Output.Hint, "Verify checkpoint") {
+		t.Fatal(notification.Output.Hint)
+	}
 	_, args, ok := strings.Cut(notification.Output.Hint, "Call broker_pull with ")
 	if !ok {
 		t.Fatal(notification.Output.Hint)
@@ -328,6 +331,12 @@ func TestBrokerHookPreservesTaskAndSerializesEndResume(t *testing.T) {
 		if session.ID == "session" && (session.TaskID != "task" || session.Summary != "Working" || len(session.Refs) != 1) {
 			t.Fatalf("scope erased: %+v", session)
 		}
+	}
+	out.Reset()
+	outgoing := send(coordination.BrokerCommand{RequestID: "inspect", Action: "message", SessionID: "session", TaskID: "task", ToSession: "peer", Text: "Review"})
+	ack := send(coordination.BrokerCommand{RequestID: "inspected", Action: "ack", SessionID: "peer", ReplyTo: outgoing.ID})
+	if err := hook("PostToolUse", &out); err != nil || !strings.Contains(out.String(), "acknowledgment "+ack.ID+" from session peer") {
+		t.Fatalf("receipt hint: %q, %v", out.String(), err)
 	}
 	beforeEnd, err := os.ReadFile(cursor)
 	if err != nil {
