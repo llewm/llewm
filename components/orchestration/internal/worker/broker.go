@@ -180,7 +180,7 @@ func (a *brokerAdapter) ack(ctx context.Context, req *mcp.CallToolRequest, in Br
 }
 
 type BrokerPullInput struct {
-	Inbox        string `json:"inbox,omitempty" jsonschema:"Local task handoff: pending or acknowledged addressed messages. Start at after zero."`
+	Inbox        string `json:"inbox,omitempty" jsonschema:"Local inbox: pending or acknowledged for task handoff, or notification for one incoming message or acknowledgment from a hook cursor."`
 	BrokerID     string `json:"broker_id,omitempty"`
 	After        int64  `json:"after"`
 	ReplyTo      string `json:"reply_to,omitempty"`

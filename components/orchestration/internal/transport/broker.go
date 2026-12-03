@@ -31,6 +31,7 @@ func brokerRoutes(store *coordination.Store, base string) http.Handler {
 			return
 		}
 		out, err := store.BrokerExecute(r.Context(), bearerToken(r), c)
+		out.NotificationInbox = base == "/v1/broker" && c.Action == "state"
 		writeResponse(w, out, err)
 	})
 	mux.HandleFunc("POST "+base+"/pull", func(w http.ResponseWriter, r *http.Request) {

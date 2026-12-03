@@ -128,6 +128,14 @@ func testBrokerMCPRequestReplyAndAcknowledgment(t *testing.T, shared bool) {
 	callTool(t, bob, "broker_ack", BrokerAckInput{RequestID: "ack", ReplyTo: request.ID}, false)
 	callTool(t, bob, "broker_send", BrokerSendInput{RequestID: "reply", ReplyTo: request.ID, Text: "Fully recovered; own task unchanged"}, false)
 	replies := decodeResult[coordination.BrokerFeed](t, callTool(t, alice, "broker_pull", BrokerPullInput{ReplyTo: request.ID}, false))
+	if !shared {
+		ack := replies.Events[0]
+		query := BrokerPullInput{Inbox: "notification", After: ack.Sequence - 1, BrokerID: replies.Broker.ID}
+		page := decodeResult[coordination.BrokerFeed](t, callTool(t, alice, "broker_pull", query, false))
+		if len(page.Events) != 1 || page.Events[0].ID != ack.ID || page.Events[0].Command.Action != "ack" || len(page.Sessions) != 0 {
+			t.Fatal(page)
+		}
+	}
 	if len(replies.Events) != 2 {
 		t.Fatal(replies)
 	}

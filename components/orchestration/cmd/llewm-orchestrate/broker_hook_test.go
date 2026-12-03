@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"os"
@@ -58,7 +59,15 @@ func TestBrokerCLIAndHookCycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = store.BrokerExecute(context.Background(), token, coordination.BrokerCommand{SchemaVersion: 1, RequestID: "message", Action: "message", SessionID: "other", ToSession: "session", Text: "Verify checkpoint"})
+	// A new client's first actionable hint can follow more than one default
+	// pull page of unrelated state.
+	for i := range 101 {
+		_, err = store.BrokerExecute(context.Background(), token, coordination.BrokerCommand{SchemaVersion: 1, RequestID: fmt.Sprintf("beat-%d", i), Action: "state", SessionID: "other", Agent: "claude", State: "active", TTLSeconds: 60})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	message, err := store.BrokerExecute(context.Background(), token, coordination.BrokerCommand{SchemaVersion: 1, RequestID: "message", Action: "message", SessionID: "other", ToSession: "session", Text: "Verify checkpoint"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,8 +77,28 @@ func TestBrokerCLIAndHookCycle(t *testing.T) {
 	if err = hook(envelope, &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "broker_pull") {
-		t.Fatal("notification missing")
+	var notification struct {
+		Output struct {
+			Hint string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &notification); err != nil {
+		t.Fatal(err)
+	}
+	_, args, ok := strings.Cut(notification.Output.Hint, "Call broker_pull with ")
+	if !ok {
+		t.Fatal(notification.Output.Hint)
+	}
+	var query coordination.BrokerQuery
+	if err := json.NewDecoder(strings.NewReader(args)).Decode(&query); err != nil {
+		t.Fatal(err)
+	}
+	query.SessionID = "session"
+	for range 2 {
+		got, err := store.BrokerPull(context.Background(), token, query)
+		if err != nil || len(got.Events) != 1 || got.Events[0].ID != message.ID || len(got.Sessions) != 0 {
+			t.Fatalf("fresh notification read: %+v, %v", got, err)
+		}
 	}
 	out.Reset()
 	if err = hook(envelope, &out); err != nil {

@@ -127,13 +127,14 @@ type BrokerCommand struct {
 }
 
 type BrokerReceipt struct {
-	Warning       string `json:"warning,omitempty"`
-	SchemaVersion int    `json:"schema_version"`
-	BrokerID      string `json:"broker_id"`
-	ID            string `json:"id"`
-	Sequence      int64  `json:"sequence"`
-	Status        string `json:"status"`            // locally_stored, shared_stored, acknowledged
-	TaskID        string `json:"task_id,omitempty"` // effective task after a state update
+	NotificationInbox bool   `json:"notification_inbox,omitempty"` // capability advertised on local HTTP state receipts
+	Warning           string `json:"warning,omitempty"`
+	SchemaVersion     int    `json:"schema_version"`
+	BrokerID          string `json:"broker_id"`
+	ID                string `json:"id"`
+	Sequence          int64  `json:"sequence"`
+	Status            string `json:"status"`            // locally_stored, shared_stored, acknowledged
+	TaskID            string `json:"task_id,omitempty"` // effective task after a state update
 }
 
 type BrokerEvent struct {
@@ -147,7 +148,7 @@ type BrokerEvent struct {
 }
 
 type BrokerQuery struct {
-	Inbox        string `json:"inbox,omitempty"` // pending or acknowledged addressed messages
+	Inbox        string `json:"inbox,omitempty"` // pending, acknowledged or notification
 	ListenerID   string `json:"listener_id,omitempty"`
 	After        int64  `json:"after"`
 	BrokerID     string `json:"broker_id,omitempty"`
@@ -485,8 +486,19 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 // Waiting holds no transaction/connection, so writers and other processes proceed.
 // Timed rechecks also see commits from another process; no in-memory wakeup is authority.
 func (s *Store) BrokerPull(ctx context.Context, token string, q BrokerQuery) (BrokerFeed, error) {
-	if q.Inbox != "" && (s.brokerScope != "machine" || q.Inbox != "pending" && q.Inbox != "acknowledged" || q.ReplyTo != "" || q.WatchSession != "" || q.Inbox == "acknowledged" && q.WaitSeconds != 0) {
-		return BrokerFeed{}, errors.New("local inbox must be pending or acknowledged; acknowledged is a snapshot")
+	if q.Inbox != "" {
+		if s.brokerScope != "machine" || q.ReplyTo != "" || q.WatchSession != "" {
+			return BrokerFeed{}, errors.New("inbox requires a local broker and cannot filter replies or sessions")
+		}
+		switch q.Inbox {
+		case "pending":
+		case "acknowledged", "notification":
+			if q.WaitSeconds != 0 {
+				return BrokerFeed{}, errors.New("this inbox only supports snapshot reads")
+			}
+		default:
+			return BrokerFeed{}, errors.New("unknown local inbox")
+		}
 	}
 	if q.ListenerID != "" && (q.Inbox != "pending" || q.TaskID == "" || !safeID(q.ListenerID)) {
 		return BrokerFeed{}, errors.New("listener requires pending inbox and task")
@@ -614,23 +626,31 @@ func (s *Store) brokerSnapshot(ctx context.Context, token string, q BrokerQuery)
 		if own.Cleared {
 			return out, ErrClearedSession
 		}
-		if own.State != "active" {
+		if q.Inbox != "notification" && own.State != "active" {
 			return out, errors.New("bind an active session before reading its inbox")
 		}
 		if q.ListenerID != "" && own.ListenerID != q.ListenerID {
 			return out, errors.New("listener replaced or task binding ended")
 		}
-		return inboxSnapshot(ctx, tx, q, high, out)
+		if q.Inbox != "notification" {
+			return inboxSnapshot(ctx, tx, q, high, out)
+		}
 	}
 	// Filter in SQL so unrelated traffic cannot starve a waiter. A page ends at
 	// its last event when full; otherwise it covers the snapshot's high watermark.
+	limit := 100
+	notification := q.Inbox == "notification"
+	if notification {
+		limit = 1
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT body FROM messages WHERE sequence>? AND sequence<=?
  AND (json_extract(body,'$.command.action')='state' OR
   (COALESCE(json_extract(body,'$.command.to_session'),'')='' AND COALESCE(json_extract(body,'$.command.to_task'),'')='') OR
   json_extract(body,'$.command.to_session')=? OR (?<>'' AND json_extract(body,'$.command.to_task')=?))
  AND (?='' OR json_extract(body,'$.command.reply_to')=?)
  AND (?='' OR (json_extract(body,'$.command.action')='state' AND json_extract(body,'$.command.session_id')=?))
- ORDER BY sequence LIMIT 100`, q.After, high, q.SessionID, q.TaskID, q.TaskID, q.ReplyTo, q.ReplyTo, q.WatchSession, q.WatchSession)
+ AND (?=0 OR (json_extract(body,'$.command.action') IN ('message','ack') AND json_extract(body,'$.command.session_id')<>?))
+ ORDER BY sequence LIMIT ?`, q.After, high, q.SessionID, q.TaskID, q.TaskID, q.ReplyTo, q.ReplyTo, q.WatchSession, q.WatchSession, notification, q.SessionID, limit)
 	if err != nil {
 		return out, err
 	}
@@ -654,8 +674,11 @@ func (s *Store) brokerSnapshot(ctx context.Context, token string, q BrokerQuery)
 	if rowErr != nil {
 		return out, rowErr
 	}
-	if len(out.Events) < 100 {
+	if len(out.Events) < limit {
 		out.NextAfter = high
+	}
+	if q.Inbox == "notification" {
+		return out, nil
 	}
 	rows, err = tx.QueryContext(ctx, "SELECT body FROM sessions WHERE (?='' OR id=?) ORDER BY json_extract(body,'$.updated_at') DESC,id LIMIT 257", q.WatchSession, q.WatchSession)
 	if err != nil {

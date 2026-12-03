@@ -15,6 +15,7 @@ import (
 
 	"github.com/llewm/llewm/components/orchestration/internal/coordination"
 	"github.com/llewm/llewm/components/orchestration/internal/transport"
+	"github.com/llewm/llewm/components/orchestration/internal/worker"
 	"github.com/llewm/llewm/components/privatestorage"
 )
 
@@ -135,7 +136,11 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 	}
 	cursor.InboxTaskID = receipt.TaskID
 	var feed coordination.BrokerFeed
-	if err = request("/v1/broker/pull", coordination.BrokerQuery{SessionID: event.SessionID, TaskID: receipt.TaskID, BrokerID: cursor.BrokerID, After: cursor.After}, &feed); err != nil {
+	query := coordination.BrokerQuery{SessionID: event.SessionID, TaskID: receipt.TaskID, BrokerID: cursor.BrokerID, After: cursor.After}
+	if receipt.NotificationInbox {
+		query.Inbox = "notification"
+	}
+	if err = request("/v1/broker/pull", query, &feed); err != nil {
 		if errors.Is(err, transport.ErrConnectionRefused) {
 			return nil
 		}
@@ -144,23 +149,15 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 	if feed.TaskID != "" && feed.TaskID != receipt.TaskID {
 		return errors.New("session task changed before pull; cursor not advanced")
 	}
-	count := 0
-	for _, e := range feed.Events {
-		// Every hook publishes a state heartbeat, so counting other sessions'
-		// state would hint on nearly every tool call. Hint only on messages and
-		// acknowledgments; state remains visible through broker_pull.
-		if e.Command.SessionID != event.SessionID && e.Command.Action != "state" {
-			count++
+	for _, delivery := range feed.Events {
+		if delivery.Command.SessionID == event.SessionID || delivery.Command.Action != "message" && delivery.Command.Action != "ack" {
+			continue
 		}
-	}
-	if count > 0 {
-		// Only a bounded hint enters host context. The agent reads actual messages
-		// with its own durable cursor and acknowledges after inspection.
-		sessionLabel := event.SessionID
-		if receipt.TaskID != "" {
-			sessionLabel += fmt.Sprintf(" (task %s)", receipt.TaskID)
+		args, err := json.Marshal(worker.BrokerPullInput{Inbox: query.Inbox, After: delivery.Sequence - 1, BrokerID: feed.Broker.ID})
+		if err != nil {
+			return err
 		}
-		hint := fmt.Sprintf("Local agent broker has %d new messages or acknowledgments for session %s. Call broker_pull (or llewm-orchestrate broker-pull) using your own saved inbox cursor; hook notifications do not acknowledge messages. Broker %s.", count, sessionLabel, feed.Broker.ID)
+		hint := fmt.Sprintf("Local broker delivery for session %s. Call broker_pull with %s to read it. Reading does not acknowledge it.", event.SessionID, args)
 		if agent == "codex" && task == "" && endpoint == localBrokerEndpoint &&
 			samePath(cursorDir, filepath.Join(localBrokerDir, "hook-cursors", "codex")) &&
 			samePath(tokenPath, filepath.Join(localBrokerDir, "engineer.token")) {
@@ -169,6 +166,9 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 		if err = json.NewEncoder(out).Encode(map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": event.Name, "additionalContext": hint}}); err != nil {
 			return err
 		}
+		// Older brokers return whole feed pages. Keep later deliveries for subsequent hints.
+		feed.NextAfter = delivery.Sequence
+		break
 	}
 	cursor.BrokerID = feed.Broker.ID
 	cursor.After = feed.NextAfter
