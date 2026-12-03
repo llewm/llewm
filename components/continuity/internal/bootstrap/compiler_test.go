@@ -44,7 +44,7 @@ func TestBuildIncludesLatestCheckpoint(t *testing.T) {
 			t.Fatalf("bootstrap missing %q:\n%s", want, got)
 		}
 	}
-	for _, budget := range []int{1, 600, 3000, 10_000, 0} {
+	for _, budget := range []int{1, 600, 3500, 10_000, 0} {
 		packet, err := (Compiler{Checkpoints: checkpoints, MaxBytes: budget}).Build(context.Background(), "p", root, "test")
 		if budget == 1 || budget == 600 {
 			if err == nil {
@@ -475,7 +475,7 @@ func TestFitTrimsCoordinationNoticesBeforeFailing(t *testing.T) {
 		t.Fatal(err)
 	}
 	long := "Since this task's last checkpoint, 9 commit(s) by others changed files it touched: " + strings.Repeat("abc1234 \"subject\" (task review): file.go; ", 80)
-	compiler := Compiler{Checkpoints: checkpoints, MaxBytes: 3000, Coordination: func(context.Context, string, *checkpoint.Checkpoint) (string, string) {
+	compiler := Compiler{Checkpoints: checkpoints, MaxBytes: 3500, Coordination: func(context.Context, string, *checkpoint.Checkpoint) (string, string) {
 		return long, strings.Repeat("shared.go ", 300)
 	}}
 	packet, err := compiler.Build(context.Background(), "p", root, "test")

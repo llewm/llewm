@@ -12,13 +12,13 @@ func TestResolveCoreRulesAppliesLayersAndRejectsUnknownIDs(t *testing.T) {
 	}
 	rules, disabled, err = ResolveCoreRules(CoreFacts{},
 		CoreRuleLayer{Name: "global config", Config: CoreRuleConfig{Override: map[string]string{"discovery": "Global wording."}}},
-		CoreRuleLayer{Name: "project config", Config: CoreRuleConfig{Disable: []string{"own-commits"}, Override: map[string]string{"discovery": "Project wording."}}},
+		CoreRuleLayer{Name: "project config", Config: CoreRuleConfig{Disable: []string{"own-commits", "session-boundaries"}, Override: map[string]string{"discovery": "Project wording."}}},
 	)
-	if err != nil || len(rules) != len(DefaultCoreRules)-2 || rules[0].Text != "Project wording." || rules[0].Source != "overridden by project config" || len(disabled) != 1 || disabled[0] != "own-commits" {
+	if err != nil || len(rules) != len(DefaultCoreRules)-3 || rules[0].Text != "Project wording." || rules[0].Source != "overridden by project config" || len(disabled) != 2 || disabled[0] != "own-commits" || disabled[1] != "session-boundaries" {
 		t.Fatalf("layers: %#v %v %v", rules, disabled, err)
 	}
 	got := coreRulesMarkdown(rules, disabled, "")
-	for _, want := range []string{"## Continuity rules (built in)", "- discovery: Project wording. (overridden by project config)", "- task-identity: ", "- Disabled by configuration: own-commits."} {
+	for _, want := range []string{"## Continuity rules (built in)", "- discovery: Project wording. (overridden by project config)", "- task-identity: ", "- resume-completion: ", "- Disabled by configuration: own-commits, session-boundaries."} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("markdown lacks %q:\n%s", want, got)
 		}
