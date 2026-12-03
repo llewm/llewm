@@ -74,7 +74,7 @@ func testBrokerMCPRequestReplyAndAcknowledgment(t *testing.T, shared bool) {
 	}
 	bob := newClient("bob", bobTask)
 	tools, err := alice.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 5 {
+	if err != nil || len(tools.Tools) != 6 {
 		t.Fatalf("tools %v %v", tools, err)
 	}
 	for _, c := range []*mcp.ClientSession{alice, bob} {
@@ -107,6 +107,14 @@ func testBrokerMCPRequestReplyAndAcknowledgment(t *testing.T, shared bool) {
 		if retry != request {
 			t.Fatal("send retry changed receipt")
 		}
+	}
+	inbox := decodeResult[coordination.BrokerFeed](t, callTool(t, bob, "broker_inbox", map[string]any{}, false))
+	if len(inbox.Events) != 1 || inbox.Events[0].ID != request.ID || len(inbox.Sessions) != 0 {
+		t.Fatalf("unexpected delivery page: %+v", inbox)
+	}
+	resumed := decodeResult[coordination.BrokerFeed](t, callTool(t, bob, "broker_inbox", BrokerInboxInput{BrokerID: inbox.Broker.ID, After: inbox.NextAfter}, false))
+	if len(resumed.Events) != 0 || resumed.NextAfter != inbox.NextAfter {
+		t.Fatalf("unexpected resumed page: %+v", resumed)
 	}
 	received := decodeResult[coordination.BrokerFeed](t, callTool(t, bob, "broker_pull", BrokerPullInput{}, false))
 	found := false

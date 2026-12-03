@@ -122,7 +122,7 @@ destination task at storage time. An acknowledgment confirms inspection. A state
 explicitly sets or clears the task. Hook configurations with `--task` continue
 to set that task explicitly.
 
-The five tools are:
+The adapter exposes these tools.
 
 | Tool | Meaning |
 | --- | --- |
@@ -130,6 +130,7 @@ The five tools are:
 | `broker_state` | Publish `active`/`ended`, TTL, concise scope and refs for this configured session |
 | `broker_send` | Store a broadcast, session/task-addressed message or correlated reply |
 | `broker_ack` | Explicitly acknowledge a message by `reply_to` |
+| `broker_inbox` | Read incoming messages and acknowledgments, starting with `{}`. Continue with `broker_id` and `after` from the returned `broker.id` and `next_after`. Requires a broker advertising `delivery_inbox`. |
 | `broker_pull` | Read from a cursor, or wait up to 20 seconds for relevant changes |
 
 State TTL is 30–86400 seconds. Publish state before sending or pulling. For example,
@@ -165,7 +166,7 @@ contact; expired contact alone neither completes work nor releases a shared clai
    {"request_id":"verify-1","to_task":"review","text":"Read checkpoint checkpoint:EXACT and confirm all sections are present; keep your own task unchanged.","refs":["checkpoint:EXACT"]}
    ```
 
-2. Claude calls `broker_pull` with `{"inbox":"deliveries","after":0}`. The inbox includes the message's
+2. Claude calls `broker_inbox` with `{}`. The inbox includes the message's
    stable `id`, authenticated actor, session/task and timestamp. Claude inspects
    it and acknowledges using `broker_ack` with a new request ID and `reply_to`
    equal to that message ID.

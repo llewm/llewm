@@ -146,8 +146,8 @@ llewm-orchestrate shared-broker-info \
   --token-file /path/to/private/engineer.token --ca-file /path/to/public/ca.pem
 ```
 
-MCP exposes the same five broker tool names as the local adapter. Publish
-`broker_state`, then use `broker_send`, `broker_pull` and `broker_ack`. The adapter
+MCP exposes the same six broker tool names as the local adapter. Publish
+`broker_state`, then use `broker_send`, `broker_inbox` and `broker_ack`. Use `broker_pull` for activity or a watched session. The adapter
 binds session, task and machine from its configuration; callers cannot override
 them through tool input. Pull uses the existing bounded routing, reply correlation,
 cursor and wait semantics from [the broker protocol](agent-broker.md#cursors-and-bounded-waits).
