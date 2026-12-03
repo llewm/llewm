@@ -165,7 +165,7 @@ contact; expired contact alone neither completes work nor releases a shared clai
    {"request_id":"verify-1","to_task":"review","text":"Read checkpoint checkpoint:EXACT and confirm all sections are present; keep your own task unchanged.","refs":["checkpoint:EXACT"]}
    ```
 
-2. Claude calls `broker_pull` with `after: 0`. The feed includes the message's
+2. Claude calls `broker_pull` with `{"inbox":"deliveries","after":0}`. The inbox includes the message's
    stable `id`, authenticated actor, session/task and timestamp. Claude inspects
    it and acknowledges using `broker_ack` with a new request ID and `reply_to`
    equal to that message ID.
@@ -227,7 +227,9 @@ shared HTTPS broker keep their existing cursor semantics.
 
 ## Cursors and bounded waits
 
-A feed includes `broker.id`, `next_after`, up to 100 matching events, a snapshot
+An inbox reader keeps its own position per broker, session and task. Use `{"inbox":"deliveries","after":0}` for incoming messages and acknowledgments. On brokers advertising `delivery_inbox`, local Codex inboxes and shared listeners use this query. It returns up to 16 deliveries per page with a 16 KiB event-body target, always allowing one complete event. Its index excludes presence events, and idle reads preserve the last delivery position. Earlier saved inbox positions remain valid because existing event sequences are stable.
+
+The combined activity feed includes `broker.id`, `next_after`, up to 100 matching events, a snapshot
 of the 256 most recently updated sessions and the broker's observation time.
 `sessions_truncated` says when older sessions were omitted. Use `watch_session`
 for an exact session snapshot. Session state is `active`, explicitly `ended`, or
@@ -238,7 +240,7 @@ A nonzero cursor requires matching `broker_id`; a future cursor or a different
 broker is refused. Start at zero for a new consumer/filter or a replacement broker.
 Advance only after processing the returned page. Delivery can repeat after a
 crash; deduplicate by stable event ID. No automatic acknowledgment occurs on read.
-A full page stops at its last event; a shorter page advances across unrelated
+In the combined activity feed, a full page stops at its last event. A shorter page advances across unrelated
 traffic to the consistent snapshot's high watermark.
 
 `wait_seconds: 1..20` enables a bounded server-side wait from the same cursor.

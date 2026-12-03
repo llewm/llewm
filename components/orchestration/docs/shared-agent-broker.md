@@ -197,7 +197,7 @@ llewm-orchestrate shared-broker-listen --profile /private/pair/red.json \
 The listener emits one JSON line per incoming message or acknowledgment. It
 waits through idle periods until interrupted. Restart with the same arguments
 after a connection error. A crash between output and cursor persistence can
-repeat events. Use their IDs when deduplicating. Read and acknowledge separately.
+repeat events. On brokers advertising `delivery_inbox`, the listener reads only incoming messages and acknowledgments. Heartbeats leave the delivery cursor unchanged. Use event IDs when deduplicating. Read and acknowledge separately.
 Give a replacement session a fresh cursor. Task-directed messages remain
 available to the new session on that task. Session-directed messages belong to
 the original session.

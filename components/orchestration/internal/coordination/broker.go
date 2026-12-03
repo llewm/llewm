@@ -26,7 +26,10 @@ CREATE TABLE messages (sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQU
  receipt TEXT NOT NULL, UNIQUE(actor,request_id));
 `
 
+const deliveryFilter = "body<>'' AND json_extract(body,'$.command.action') IN ('message','ack')"
+
 type BrokerIdentity struct {
+	DeliveryInbox bool   `json:"delivery_inbox,omitempty"`
 	SchemaVersion int    `json:"schema_version"`
 	ID            string `json:"id"`
 	Project       string `json:"project"`
@@ -60,6 +63,9 @@ func openBroker(path string, create bool, project, machine, scope string) (*Stor
 	if create {
 		_, err = s.db.Exec("INSERT INTO broker VALUES(?,?,?)", randomID(), project, machine)
 	}
+	if err == nil {
+		_, err = s.db.Exec("CREATE INDEX IF NOT EXISTS inbox_deliveries ON messages(sequence) WHERE " + deliveryFilter)
+	}
 	if err == nil && scope == "machine" {
 		_, err = s.db.Exec("CREATE INDEX IF NOT EXISTS inbox_ack ON messages(json_extract(body,'$.command.reply_to'), sequence) WHERE " + ackFilter)
 	}
@@ -85,7 +91,9 @@ func (s *Store) BrokerInfo(ctx context.Context, token string) (BrokerIdentity, e
 	if _, err := s.brokerMember(ctx, s.db, token); err != nil {
 		return BrokerIdentity{}, err
 	}
-	return s.brokerIdentity(ctx)
+	info, err := s.brokerIdentity(ctx)
+	info.DeliveryInbox = true
+	return info, err
 }
 
 // Session labels and claimed task/scope are advisory observations, never locks.
@@ -148,7 +156,7 @@ type BrokerEvent struct {
 }
 
 type BrokerQuery struct {
-	Inbox        string `json:"inbox,omitempty"` // pending, acknowledged or notification
+	Inbox        string `json:"inbox,omitempty"` // deliveries, pending, acknowledged or notification
 	ListenerID   string `json:"listener_id,omitempty"`
 	After        int64  `json:"after"`
 	BrokerID     string `json:"broker_id,omitempty"`
@@ -487,11 +495,11 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 // Timed rechecks also see commits from another process; no in-memory wakeup is authority.
 func (s *Store) BrokerPull(ctx context.Context, token string, q BrokerQuery) (BrokerFeed, error) {
 	if q.Inbox != "" {
-		if s.brokerScope != "machine" || q.ReplyTo != "" || q.WatchSession != "" {
-			return BrokerFeed{}, errors.New("inbox requires a local broker and cannot filter replies or sessions")
+		if (s.brokerScope != "machine" && q.Inbox != "deliveries") || q.ReplyTo != "" || q.WatchSession != "" {
+			return BrokerFeed{}, errors.New("unsupported inbox scope or incompatible reply/session filter")
 		}
 		switch q.Inbox {
-		case "pending":
+		case "pending", "deliveries":
 		case "acknowledged", "notification":
 			if q.WaitSeconds != 0 {
 				return BrokerFeed{}, errors.New("this inbox only supports snapshot reads")
@@ -622,44 +630,54 @@ func (s *Store) brokerSnapshot(ctx context.Context, token string, q BrokerQuery)
 	if q.After > high {
 		return out, errors.New("cursor exceeds broker history; check broker identity")
 	}
-	if q.Inbox != "" {
-		if own.Cleared {
-			return out, ErrClearedSession
-		}
-		if q.Inbox != "notification" && own.State != "active" {
+	if q.Inbox != "" && own.Cleared {
+		return out, ErrClearedSession
+	}
+	if q.Inbox == "pending" || q.Inbox == "acknowledged" {
+		if own.State != "active" {
 			return out, errors.New("bind an active session before reading its inbox")
 		}
 		if q.ListenerID != "" && own.ListenerID != q.ListenerID {
 			return out, errors.New("listener replaced or task binding ended")
 		}
-		if q.Inbox != "notification" {
-			return inboxSnapshot(ctx, tx, q, high, out)
-		}
+		return inboxSnapshot(ctx, tx, q, high, out)
 	}
-	// Filter in SQL so unrelated traffic cannot starve a waiter. A page ends at
-	// its last event when full; otherwise it covers the snapshot's high watermark.
+	const addressed = `(COALESCE(json_extract(body,'$.command.to_session'),'')='' AND COALESCE(json_extract(body,'$.command.to_task'),'')='')
+		OR json_extract(body,'$.command.to_session')=? OR (?<>'' AND json_extract(body,'$.command.to_task')=?)`
+	const window = "SELECT body FROM messages WHERE sequence>? AND sequence<=? AND "
+	query := window + `(json_extract(body,'$.command.action')='state' OR ` + addressed + `)
+		AND (?='' OR json_extract(body,'$.command.reply_to')=?)
+		AND (?='' OR (json_extract(body,'$.command.action')='state' AND json_extract(body,'$.command.session_id')=?))`
+	args := []any{q.After, high, q.SessionID, q.TaskID, q.TaskID}
 	limit := 100
-	notification := q.Inbox == "notification"
-	if notification {
-		limit = 1
+	deliveries := q.Inbox == "deliveries" || q.Inbox == "notification"
+	if deliveries {
+		limit = 16
+		query = window + deliveryFilter + " AND (" + addressed + ") AND json_extract(body,'$.command.session_id')<>?"
+		args = append(args, q.SessionID)
+		if q.Inbox == "notification" {
+			limit = 1
+		}
+	} else {
+		args = append(args, q.ReplyTo, q.ReplyTo, q.WatchSession, q.WatchSession)
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT body FROM messages WHERE sequence>? AND sequence<=?
- AND (json_extract(body,'$.command.action')='state' OR
-  (COALESCE(json_extract(body,'$.command.to_session'),'')='' AND COALESCE(json_extract(body,'$.command.to_task'),'')='') OR
-  json_extract(body,'$.command.to_session')=? OR (?<>'' AND json_extract(body,'$.command.to_task')=?))
- AND (?='' OR json_extract(body,'$.command.reply_to')=?)
- AND (?='' OR (json_extract(body,'$.command.action')='state' AND json_extract(body,'$.command.session_id')=?))
- AND (?=0 OR (json_extract(body,'$.command.action') IN ('message','ack') AND json_extract(body,'$.command.session_id')<>?))
- ORDER BY sequence LIMIT ?`, q.After, high, q.SessionID, q.TaskID, q.TaskID, q.ReplyTo, q.ReplyTo, q.WatchSession, q.WatchSession, notification, q.SessionID, limit)
+	rows, err := tx.QueryContext(ctx, query+" ORDER BY sequence LIMIT ?", append(args, limit)...)
 	if err != nil {
 		return out, err
 	}
+	payloadBytes := 0
 	for rows.Next() {
 		var b []byte
 		var event BrokerEvent
 		if err = rows.Scan(&b); err != nil {
 			break
 		}
+		// Always return the first complete event, even if it alone exceeds the
+		// page target. The last returned sequence resumes before any deferred row.
+		if deliveries && len(out.Events) > 0 && payloadBytes+len(b) > 16<<10 {
+			break
+		}
+		payloadBytes += len(b)
 		if err = json.Unmarshal(b, &event); err != nil {
 			break
 		}
@@ -674,11 +692,13 @@ func (s *Store) brokerSnapshot(ctx context.Context, token string, q BrokerQuery)
 	if rowErr != nil {
 		return out, rowErr
 	}
+	if deliveries {
+		// A presence update cannot move a delivery cursor. Older delivery
+		// readers' positions are compatible because event IDs keep their sequence.
+		return out, nil
+	}
 	if len(out.Events) < limit {
 		out.NextAfter = high
-	}
-	if q.Inbox == "notification" {
-		return out, nil
 	}
 	rows, err = tx.QueryContext(ctx, "SELECT body FROM sessions WHERE (?='' OR id=?) ORDER BY json_extract(body,'$.updated_at') DESC,id LIMIT 257", q.WatchSession, q.WatchSession)
 	if err != nil {

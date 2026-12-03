@@ -378,3 +378,23 @@ func TestBrokerStateTTLValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestDeliveryCursorIgnoresPresenceAndResumesAfterLegacyPosition(t *testing.T) {
+	f := newBrokerFixture(t)
+	legacy := f.pull(t, BrokerQuery{SessionID: "bob-session"})
+	q := BrokerQuery{SessionID: "bob-session", Inbox: "deliveries", BrokerID: legacy.Broker.ID, After: legacy.NextAfter}
+	f.send(t, f.alice, BrokerCommand{RequestID: "beat", Action: "state", SessionID: "alice-session", Agent: "test", State: "active", KeepTask: true, TTLSeconds: 60})
+	f.send(t, f.alice, BrokerCommand{RequestID: "unrelated", Action: "message", SessionID: "alice-session", TaskID: "task-a", ToTask: "elsewhere", Text: "private route"})
+	if idle := f.pull(t, q); len(idle.Events) != 0 || len(idle.Sessions) != 0 || idle.NextAfter != q.After {
+		t.Fatal(idle)
+	}
+	first := f.send(t, f.alice, BrokerCommand{RequestID: "first", Action: "message", SessionID: "alice-session", TaskID: "task-a", ToSession: "bob-session", Text: strings.Repeat("a", 10000)})
+	second := f.send(t, f.alice, BrokerCommand{RequestID: "second", Action: "message", SessionID: "alice-session", TaskID: "task-a", ToTask: "task-b", Text: strings.Repeat("b", 10000)})
+	for _, want := range []BrokerReceipt{first, second} {
+		page := f.pull(t, q)
+		if len(page.Events) != 1 || page.Events[0].ID != want.ID || page.NextAfter != want.Sequence || len(page.Sessions) != 0 {
+			t.Fatal("unexpected delivery page", len(page.Events), page.NextAfter)
+		}
+		q.After = page.NextAfter
+	}
+}

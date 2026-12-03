@@ -64,12 +64,12 @@ func brokerInbox(ctx context.Context, dir, endpoint, session string, out io.Writ
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cursor := hookCursor{Endpoint: endpoint, SessionID: session, TaskID: hook.InboxTaskID, BrokerID: hook.BrokerID}
-	return readInbox(ctx, path, cursor, 0, out, func(ctx context.Context, body []byte) ([]byte, error) {
-		return transport.Request(ctx, endpoint, token, "POST", "/v1/broker/pull", body, nil)
+	return readInbox(ctx, path, cursor, 0, out, func(ctx context.Context, method, path string, body []byte) ([]byte, error) {
+		return transport.Request(ctx, endpoint, token, method, path, body, nil)
 	})
 }
 
-func readInbox(ctx context.Context, path string, cursor hookCursor, waitSeconds int, out io.Writer, pull func(context.Context, []byte) ([]byte, error)) error {
+func readInbox(ctx context.Context, path string, cursor hookCursor, waitSeconds int, out io.Writer, request func(context.Context, string, string, []byte) ([]byte, error)) error {
 	dir := filepath.Dir(path)
 	if err := privatestorage.MkdirAll(dir); err != nil {
 		return err
@@ -89,13 +89,25 @@ func readInbox(ctx context.Context, path string, cursor hookCursor, waitSeconds 
 	if cursor.BrokerID != expectedBroker {
 		return errors.New("inbox cursor belongs to a different broker")
 	}
+	info, err := request(ctx, "GET", "/v1/broker", nil)
+	if err != nil {
+		return err
+	}
+	var identity coordination.BrokerIdentity
+	if err := json.Unmarshal(info, &identity); err != nil || identity.ID != expectedBroker {
+		return errors.New("invalid broker identity for inbox")
+	}
+	inbox := ""
+	if identity.DeliveryInbox {
+		inbox = "deliveries"
+	}
 	for {
-		q := coordination.BrokerQuery{SessionID: cursor.SessionID, WaitSeconds: waitSeconds, TaskID: cursor.TaskID, BrokerID: cursor.BrokerID, After: cursor.After}
+		q := coordination.BrokerQuery{Inbox: inbox, SessionID: cursor.SessionID, WaitSeconds: waitSeconds, TaskID: cursor.TaskID, BrokerID: cursor.BrokerID, After: cursor.After}
 		body, err := json.Marshal(q)
 		if err != nil {
 			return err
 		}
-		data, err := pull(ctx, body)
+		data, err := request(ctx, "POST", "/v1/broker/pull", body)
 		if err != nil {
 			return err
 		}
@@ -126,7 +138,7 @@ func readInbox(ctx context.Context, path string, cursor hookCursor, waitSeconds 
 		if err = saveHookCursor(path, cursor); err != nil {
 			return err
 		}
-		if waitSeconds == 0 && len(feed.Events) < 100 {
+		if waitSeconds == 0 && !identity.DeliveryInbox && len(feed.Events) < 100 {
 			return nil
 		}
 	}

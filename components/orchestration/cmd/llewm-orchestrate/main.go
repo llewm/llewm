@@ -237,8 +237,8 @@ func run(args []string, out, stderr io.Writer) error {
 		ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		cursor := hookCursor{Endpoint: *endpoint, BrokerID: authority, SessionID: *session, TaskID: *task}
-		return readInbox(ctx, *cursorFile, cursor, 20, out, func(ctx context.Context, body []byte) ([]byte, error) {
-			return transport.PinnedSharedBrokerRequest(ctx, *endpoint, token, *project, authority, "POST", "/v1/broker/pull", body, caPEM)
+		return readInbox(ctx, *cursorFile, cursor, 20, out, func(ctx context.Context, method, path string, body []byte) ([]byte, error) {
+			return transport.PinnedSharedBrokerRequest(ctx, *endpoint, token, *project, authority, method, path, body, caPEM)
 		})
 	case "credential-import":
 		return importCredential(*file, *tokenFile, out)

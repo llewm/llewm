@@ -194,12 +194,15 @@ func TestListenAcrossIdlePullAndResume(t *testing.T) {
 	stopped := errors.New("listener stopped")
 	pulls := 0
 	var out bytes.Buffer
-	err := readInbox(context.Background(), path, cursor, 20, &out, func(ctx context.Context, body []byte) ([]byte, error) {
+	err := readInbox(context.Background(), path, cursor, 20, &out, func(ctx context.Context, method, route string, body []byte) ([]byte, error) {
+		if method == "GET" && route == "/v1/broker" {
+			return json.Marshal(coordination.BrokerIdentity{ID: "red", DeliveryInbox: true})
+		}
 		var q coordination.BrokerQuery
 		if err := json.Unmarshal(body, &q); err != nil {
 			t.Fatal(err)
 		}
-		if q.TaskID != "review" || q.SessionID != "client" || q.BrokerID != "red" || q.WaitSeconds != 20 {
+		if q.Inbox != "deliveries" || q.TaskID != "review" || q.SessionID != "client" || q.BrokerID != "red" || q.WaitSeconds != 20 {
 			t.Fatal(q)
 		}
 		feed := coordination.BrokerFeed{Broker: coordination.BrokerIdentity{ID: "red"}}
