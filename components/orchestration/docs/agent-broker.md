@@ -217,7 +217,11 @@ session IDs and the same stable task ID. In a fresh client:
    Stopping the listener normally releases its claim. After a crash, use
    explicit takeover. Ending a session or moving it to another task releases
    its claim. Each new listener starts at zero, including still-unacknowledged
-   messages that an earlier process printed. An already returned line can be
+   messages that an earlier process printed.
+
+   Incoming acknowledgments also stream as JSON events with their original message ID in `command.reply_to`. On first use, receipts begin at the listener claim. After that, receipts arriving during downtime replay on restart. A successor on the same OS account inherits the task receipt position. Session-addressed receipts follow only their named session. Positions are stored after successful output under `llewm/listener-receipts` in the OS user cache, keyed by broker and recipient. Clearing this cache starts a fresh receipt window. Older brokers stream pending messages only. A crash between output and cursor persistence can repeat a receipt; deduplicate by event ID.
+
+   An already returned line can be
    in flight during a takeover; use the stable event ID when acknowledging it.
 
 Upgrade the local broker before enabling these modes in clients. Existing

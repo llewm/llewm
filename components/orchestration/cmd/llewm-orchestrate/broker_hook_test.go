@@ -399,3 +399,101 @@ func TestBrokerHookPreservesTaskAndSerializesEndResume(t *testing.T) {
 	}
 
 }
+
+func TestLocalListenerReceiptReplayAndTakeover(t *testing.T) {
+	dir := t.TempDir()
+	for _, key := range []string{"XDG_CACHE_HOME", "LocalAppData", "HOME"} {
+		t.Setenv(key, dir)
+	}
+	private := filepath.Join(dir, "broker")
+	db := filepath.Join(private, "broker.db")
+	store, err := coordination.OpenBroker(db, true, "project", "machine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	token, err := store.Enroll(context.Background(), "engineer", []string{"work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokenPath := filepath.Join(private, "engineer.token")
+	f, err := privatestorage.Create(tokenPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(f, token); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	h := httptest.NewServer(transport.BrokerHandler(store))
+	defer h.Close()
+	send := func(c coordination.BrokerCommand) coordination.BrokerReceipt {
+		t.Helper()
+		c.SchemaVersion = 1
+		r, err := store.BrokerExecute(context.Background(), token, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	bind := func(session, task string) {
+		send(coordination.BrokerCommand{RequestID: "bind-" + session + "-" + task, Action: "state", SessionID: session, TaskID: task, Agent: "test", State: "active", TTLSeconds: 60})
+	}
+	msg := func(id, from, to string) string {
+		return send(coordination.BrokerCommand{RequestID: id, Action: "message", SessionID: from, ToSession: to, Text: id}).ID
+	}
+	ack := func(id, from, parent string) string {
+		return send(coordination.BrokerCommand{RequestID: id, Action: "ack", SessionID: from, ReplyTo: parent}).ID
+	}
+	bind("first", "")
+	bind("peer", "other")
+	directParent := msg("before-binding", "first", "peer")
+	bind("first", "task")
+	bind("second", "task")
+	ack("historical", "peer", msg("old", "first", "peer"))
+	pending := send(coordination.BrokerCommand{RequestID: "pending", Action: "message", SessionID: "peer", ToTask: "task", Text: "pending"}).ID
+	start := func(session string, takeover bool) (*json.Decoder, context.CancelFunc, <-chan error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		r, w := io.Pipe()
+		done := make(chan error, 1)
+		go func() {
+			err := localTaskListener(ctx, h.URL, tokenPath, session, "task", takeover, w)
+			w.CloseWithError(err)
+			done <- err
+		}()
+		t.Cleanup(func() { cancel(); r.Close() })
+		return json.NewDecoder(r), cancel, done
+	}
+	expect := func(d *json.Decoder, id string) {
+		t.Helper()
+		var event coordination.BrokerEvent
+		if err := d.Decode(&event); err != nil || event.ID != id {
+			t.Fatalf("expected %s, got %s: %v", id, event.ID, err)
+		}
+	}
+	first, cancel, done := start("first", false)
+	expect(first, pending)
+	expect(first, ack("direct", "peer", directParent))
+	expect(first, ack("live", "peer", msg("out", "first", "peer")))
+	// A subsequent output proves the preceding receipt has been persisted.
+	barrier := msg("barrier", "peer", "first")
+	expect(first, barrier)
+	ack("seen-barrier", "first", barrier)
+	cancel()
+	<-done
+	offline := ack("offline", "peer", msg("waiting", "first", "peer"))
+	restarted, _, stopped := start("second", false)
+	expect(restarted, pending)
+	expect(restarted, offline)
+	expect(restarted, msg("barrier2", "peer", "second"))
+	successor, stop, finished := start("first", true)
+	expect(successor, pending)
+	if err := <-stopped; err == nil {
+		t.Fatal("replaced listener remained active")
+	}
+	expect(successor, ack("after-takeover", "peer", msg("new", "first", "peer")))
+	stop()
+	<-finished
+}

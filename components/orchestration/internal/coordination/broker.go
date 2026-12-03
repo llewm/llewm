@@ -135,6 +135,7 @@ type BrokerCommand struct {
 }
 
 type BrokerReceipt struct {
+	ListenerInbox     bool   `json:"listener_inbox,omitempty"`     // local HTTP listen capability
 	NotificationInbox bool   `json:"notification_inbox,omitempty"` // capability advertised on local HTTP state receipts
 	Warning           string `json:"warning,omitempty"`
 	SchemaVersion     int    `json:"schema_version"`
@@ -156,15 +157,17 @@ type BrokerEvent struct {
 }
 
 type BrokerQuery struct {
-	Inbox        string `json:"inbox,omitempty"` // deliveries, pending, acknowledged or notification
-	ListenerID   string `json:"listener_id,omitempty"`
-	After        int64  `json:"after"`
-	BrokerID     string `json:"broker_id,omitempty"`
-	SessionID    string `json:"session_id"`
-	TaskID       string `json:"task_id,omitempty"`
-	ReplyTo      string `json:"reply_to,omitempty"`
-	WatchSession string `json:"watch_session,omitempty"`
-	WaitSeconds  int    `json:"wait_seconds,omitempty"`
+	TaskAckAfter    int64  `json:"task_ack_after,omitempty"`
+	SessionAckAfter int64  `json:"session_ack_after,omitempty"`
+	Inbox           string `json:"inbox,omitempty"` // deliveries, pending, acknowledged, listener or notification
+	ListenerID      string `json:"listener_id,omitempty"`
+	After           int64  `json:"after"`
+	BrokerID        string `json:"broker_id,omitempty"`
+	SessionID       string `json:"session_id"`
+	TaskID          string `json:"task_id,omitempty"`
+	ReplyTo         string `json:"reply_to,omitempty"`
+	WatchSession    string `json:"watch_session,omitempty"`
+	WaitSeconds     int    `json:"wait_seconds,omitempty"`
 }
 
 var ErrClearedSession = errors.New("broker adapter session was cleared; reconnect the adapter with the current client session ID before using the broker")
@@ -499,7 +502,7 @@ func (s *Store) BrokerPull(ctx context.Context, token string, q BrokerQuery) (Br
 			return BrokerFeed{}, errors.New("unsupported inbox scope or incompatible reply/session filter")
 		}
 		switch q.Inbox {
-		case "pending", "deliveries":
+		case "pending", "deliveries", "listener":
 		case "acknowledged", "notification":
 			if q.WaitSeconds != 0 {
 				return BrokerFeed{}, errors.New("this inbox only supports snapshot reads")
@@ -508,8 +511,14 @@ func (s *Store) BrokerPull(ctx context.Context, token string, q BrokerQuery) (Br
 			return BrokerFeed{}, errors.New("unknown local inbox")
 		}
 	}
-	if q.ListenerID != "" && (q.Inbox != "pending" || q.TaskID == "" || !safeID(q.ListenerID)) {
-		return BrokerFeed{}, errors.New("listener requires pending inbox and task")
+	if q.Inbox == "listener" && q.ListenerID == "" {
+		return BrokerFeed{}, errors.New("listener inbox requires a listener claim")
+	}
+	if q.TaskAckAfter < 0 || q.SessionAckAfter < 0 || (q.Inbox != "listener" && (q.TaskAckAfter != 0 || q.SessionAckAfter != 0)) {
+		return BrokerFeed{}, errors.New("receipt positions require the listener inbox")
+	}
+	if q.ListenerID != "" && ((q.Inbox != "pending" && q.Inbox != "listener") || q.TaskID == "" || !safeID(q.ListenerID)) {
+		return BrokerFeed{}, errors.New("listener requires a task and a listener or pending inbox")
 	}
 	if q.After < 0 || q.WaitSeconds < 0 || q.WaitSeconds > 20 || !safeID(q.SessionID) {
 		return BrokerFeed{}, errors.New("valid session_id, nonnegative after and wait_seconds 0..20 required")
@@ -627,20 +636,22 @@ func (s *Store) brokerSnapshot(ctx context.Context, token string, q BrokerQuery)
 	if q.BrokerID != "" && q.BrokerID != identity.ID {
 		return out, errors.New("broker identity mismatch")
 	}
-	if q.After > high {
+	if q.After > high || q.TaskAckAfter > high || q.SessionAckAfter > high {
 		return out, errors.New("cursor exceeds broker history; check broker identity")
 	}
 	if q.Inbox != "" && own.Cleared {
 		return out, ErrClearedSession
 	}
-	if q.Inbox == "pending" || q.Inbox == "acknowledged" {
+	if q.Inbox == "pending" || q.Inbox == "acknowledged" || q.Inbox == "listener" {
 		if own.State != "active" {
 			return out, errors.New("bind an active session before reading its inbox")
 		}
 		if q.ListenerID != "" && own.ListenerID != q.ListenerID {
 			return out, errors.New("listener replaced or task binding ended")
 		}
-		return inboxSnapshot(ctx, tx, q, high, out)
+		if q.Inbox != "listener" {
+			return inboxSnapshot(ctx, tx, q, high, out)
+		}
 	}
 	const addressed = `(COALESCE(json_extract(body,'$.command.to_session'),'')='' AND COALESCE(json_extract(body,'$.command.to_task'),'')='')
 		OR json_extract(body,'$.command.to_session')=? OR (?<>'' AND json_extract(body,'$.command.to_task')=?)`
@@ -650,11 +661,19 @@ func (s *Store) brokerSnapshot(ctx context.Context, token string, q BrokerQuery)
 		AND (?='' OR (json_extract(body,'$.command.action')='state' AND json_extract(body,'$.command.session_id')=?))`
 	args := []any{q.After, high, q.SessionID, q.TaskID, q.TaskID}
 	limit := 100
-	deliveries := q.Inbox == "deliveries" || q.Inbox == "notification"
+	deliveries := q.Inbox == "deliveries" || q.Inbox == "notification" || q.Inbox == "listener"
 	if deliveries {
 		limit = 16
 		query = window + deliveryFilter + " AND (" + addressed + ") AND json_extract(body,'$.command.session_id')<>?"
 		args = append(args, q.SessionID)
+		if q.Inbox == "listener" {
+			query = window + deliveryFilter + ` AND (json_extract(body,'$.command.to_task')=? OR json_extract(body,'$.command.to_session')=?)
+                AND ((json_extract(body,'$.command.action')='message' AND NOT EXISTS (
+                    SELECT 1 FROM messages a WHERE ` + ackFilter + ` AND json_extract(a.body,'$.command.reply_to')=messages.id))
+                OR (json_extract(body,'$.command.action')='ack' AND json_extract(body,'$.command.session_id')<>?
+                    AND sequence>CASE WHEN json_extract(body,'$.command.to_task') IS NOT NULL THEN ? ELSE ? END))`
+			args = []any{q.After, high, q.TaskID, q.SessionID, q.SessionID, q.TaskAckAfter, q.SessionAckAfter}
+		}
 		if q.Inbox == "notification" {
 			limit = 1
 		}
@@ -691,6 +710,11 @@ func (s *Store) brokerSnapshot(ctx context.Context, token string, q BrokerQuery)
 	}
 	if rowErr != nil {
 		return out, rowErr
+	}
+	if q.Inbox == "listener" && len(out.Events) == 0 {
+		// Excluded receipts and acknowledged messages cannot become pending.
+		// Skip this window on the next long-poll iteration.
+		out.NextAfter = high
 	}
 	if deliveries {
 		// A presence update cannot move a delivery cursor. Older delivery

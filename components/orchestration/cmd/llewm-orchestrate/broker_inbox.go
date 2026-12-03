@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -144,8 +145,37 @@ func readInbox(ctx context.Context, path string, cursor hookCursor, waitSeconds 
 	}
 }
 
-// Each listener starts at zero: acknowledged messages are excluded by the
-// broker. Only the running process keeps a cursor for already emitted lines.
+// Independently track receipts for a session and a task. A fenced listener
+// finishing a write must never rewind a successor's position.
+func listenerReceiptPosition(ctx context.Context, dir string, scope hookCursor, sequence int64) (int64, error) {
+	key := sha256.Sum256([]byte(scope.BrokerID + "\x00" + scope.TaskID + "\x00" + scope.SessionID))
+	path := filepath.Join(dir, fmt.Sprintf("%x.cursor", key))
+	lock, err := privatestorage.Lock(ctx, path+".lock")
+	if err != nil {
+		return 0, err
+	}
+	defer lock.Close()
+	cursor := scope
+	err = loadBrokerCursor(path, &cursor)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return 0, err
+	}
+	if err == nil {
+		if cursor.BrokerID != scope.BrokerID || cursor.After < 0 {
+			return 0, errors.New("invalid listener receipt cursor")
+		}
+		if sequence == 0 || sequence <= cursor.After {
+			return cursor.After, nil
+		}
+	} else if sequence == 0 {
+		sequence = scope.After // first claim establishes the beginning of receipt delivery
+	}
+	cursor.After = sequence
+	return sequence, saveHookCursor(path, cursor)
+}
+
+// Replay pending messages from zero on each claim. Receipt positions survive
+// restarts independently of the running listener’s message position.
 func localTaskListener(ctx context.Context, endpoint, tokenFile, session, task string, takeover bool, out io.Writer) error {
 	if err := transport.ValidateLocalEndpoint(endpoint); err != nil {
 		return err
@@ -180,6 +210,29 @@ func localTaskListener(ctx context.Context, endpoint, tokenFile, session, task s
 		_ = request(releaseCtx, "/v1/broker/commands", release, &coordination.BrokerReceipt{})
 	}()
 	q := coordination.BrokerQuery{Inbox: "pending", SessionID: session, TaskID: task, ListenerID: claim.RequestID, BrokerID: receipt.BrokerID, WaitSeconds: 20}
+	var dir string
+	taskScope := hookCursor{BrokerID: receipt.BrokerID, TaskID: task, After: receipt.Sequence}
+	sessionScope := hookCursor{BrokerID: receipt.BrokerID, SessionID: session, After: receipt.Sequence}
+	if receipt.ListenerInbox {
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			return err
+		}
+		dir = filepath.Join(cache, "llewm", "listener-receipts")
+		if err := privatestorage.MkdirAll(dir); err != nil {
+			return err
+		}
+		if err := privatestorage.CheckDir(dir); err != nil {
+			return err
+		}
+		q.Inbox = "listener"
+		if q.TaskAckAfter, err = listenerReceiptPosition(ctx, dir, taskScope, 0); err != nil {
+			return err
+		}
+		if q.SessionAckAfter, err = listenerReceiptPosition(ctx, dir, sessionScope, 0); err != nil {
+			return err
+		}
+	}
 	for {
 		var feed coordination.BrokerFeed
 		if err := request(ctx, "/v1/broker/pull", q, &feed); err != nil {
@@ -191,6 +244,15 @@ func localTaskListener(ctx context.Context, endpoint, tokenFile, session, task s
 		for _, event := range feed.Events {
 			if err := json.NewEncoder(out).Encode(event); err != nil {
 				return err
+			}
+			if receipt.ListenerInbox && event.Command.Action == "ack" {
+				scope := sessionScope
+				if event.Command.ToTask != "" {
+					scope = taskScope
+				}
+				if _, err := listenerReceiptPosition(ctx, dir, scope, event.Sequence); err != nil {
+					return err
+				}
 			}
 		}
 		q.After = feed.NextAfter
