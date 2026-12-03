@@ -296,6 +296,14 @@ notification hints only. The agent's inspected inbox cursor is separate and must
 still be pulled routinely, even if a host drops a hint. Do not run a context hook
 asynchronously if the host cannot surface its output.
 
+Add `--listen-hint` to the local hook to show the listener command on an
+active SessionStart with a confirmed task binding. The hint gives a JSON
+argument list for the hook working directory. To listen in Claude Code, start
+the command in Monitor when available. After an unbound `/clear`, recover and
+bind the intended task first, then use the command in **Task inbox and
+cross-client handoff** with the new session ID. Add `--takeover` only when
+intentionally replacing the current listener.
+
 The notification cursor advances only after successful output. SessionEnd
 publishes its state without consuming unread notification history.
 The hook has a three-second budget covering lock acquisition and requests. All

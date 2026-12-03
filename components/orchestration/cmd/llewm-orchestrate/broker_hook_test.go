@@ -46,7 +46,7 @@ func TestBrokerCLIAndHookCycle(t *testing.T) {
 	cursor := filepath.Join(dir, "session.cursor")
 	envelope := `{"session_id":"session","hook_event_name":"SessionStart","tool_input":{"token":"never-persist-me"}}`
 	hook := func(envelope string, w io.Writer) error {
-		return brokerHook(context.Background(), h.URL, tokenPath, "codex", "task", "active", cursor, "", strings.NewReader(envelope), w)
+		return brokerHook(context.Background(), h.URL, tokenPath, "codex", "task", "active", cursor, "", false, strings.NewReader(envelope), w)
 	}
 	out.Reset()
 	if err = hook(envelope, &out); err != nil {
@@ -108,7 +108,7 @@ func TestBrokerCLIAndHookCycle(t *testing.T) {
 		t.Fatal("notification cursor repeated")
 	}
 	// The notification has been consumed, but the agent inbox still has the message.
-	if err = brokerHook(context.Background(), h.URL, tokenPath, "codex", "", "active", "", filepath.Join(dir, "hook-cursors", "codex"), strings.NewReader(envelope), io.Discard); err != nil {
+	if err = brokerHook(context.Background(), h.URL, tokenPath, "codex", "", "active", "", filepath.Join(dir, "hook-cursors", "codex"), false, strings.NewReader(envelope), io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if err = brokerInbox(context.Background(), dir, h.URL, "session", failingWriter{}); err == nil {
@@ -172,7 +172,7 @@ func TestBrokerCLIAndHookCycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
-	err = brokerHook(ctx, h.URL, tokenPath, "codex", "task", "active", cursor, "", strings.NewReader(envelope), &out)
+	err = brokerHook(ctx, h.URL, tokenPath, "codex", "task", "active", cursor, "", false, strings.NewReader(envelope), &out)
 	cancel()
 	held.Close()
 	if !errors.Is(err, context.DeadlineExceeded) {
@@ -184,7 +184,7 @@ func TestBrokerCLIAndHookCycle(t *testing.T) {
 	// A cursor directory derives one private cursor per envelope session.
 	cursors := filepath.Join(dir, "cursors")
 	byDir := func(envelope string) error {
-		return brokerHook(context.Background(), h.URL, tokenPath, "claude", "", "active", "", cursors, strings.NewReader(envelope), io.Discard)
+		return brokerHook(context.Background(), h.URL, tokenPath, "claude", "", "active", "", cursors, false, strings.NewReader(envelope), io.Discard)
 	}
 	for _, id := range []string{"dir-a", "dir-b", "dir.c"} {
 		if err = byDir(`{"session_id":"` + id + `","hook_event_name":"PostToolUse"}`); err != nil {
@@ -204,7 +204,7 @@ func TestBrokerCLIAndHookCycle(t *testing.T) {
 	if err = byDir(`{"hook_event_name":"PostToolUse"}`); err == nil {
 		t.Fatal("cursor directory accepted a missing session_id")
 	}
-	if err = brokerHook(context.Background(), h.URL, tokenPath, "claude", "", "active", cursor, cursors, strings.NewReader(envelope), io.Discard); err == nil {
+	if err = brokerHook(context.Background(), h.URL, tokenPath, "claude", "", "active", cursor, cursors, false, strings.NewReader(envelope), io.Discard); err == nil {
 		t.Fatal("both cursor flags accepted")
 	}
 	// CLI exposes the same protocol and never logs credentials.
@@ -281,7 +281,7 @@ func TestBrokerHookPreservesTaskAndSerializesEndResume(t *testing.T) {
 	defer server.Close()
 	cursor := filepath.Join(dir, "session.cursor")
 	hook := func(event string, out io.Writer) error {
-		return brokerHook(context.Background(), server.URL, tokenPath, "codex", "", "active", cursor, "", strings.NewReader(`{"session_id":"session","hook_event_name":"`+event+`"}`), out)
+		return brokerHook(context.Background(), server.URL, tokenPath, "codex", "", "active", cursor, "", false, strings.NewReader(`{"session_id":"session","hook_event_name":"`+event+`"}`), out)
 	}
 	send := func(c coordination.BrokerCommand) coordination.BrokerReceipt {
 		t.Helper()
@@ -369,7 +369,7 @@ func TestBrokerHookPreservesTaskAndSerializesEndResume(t *testing.T) {
 	}
 	send(coordination.BrokerCommand{RequestID: "reply", Action: "message", SessionID: "session", TaskID: "task", ReplyTo: message.ID, Text: "Resumed and received"})
 	emit := func(envelope string) error {
-		return brokerHook(context.Background(), server.URL, tokenPath, "claude-code", "", "active", cursor, "", strings.NewReader(envelope), io.Discard)
+		return brokerHook(context.Background(), server.URL, tokenPath, "claude-code", "", "active", cursor, "", false, strings.NewReader(envelope), io.Discard)
 	}
 	if err := emit(`{"hook_event_name":"SessionEnd","session_id":"session","reason":"clear"}`); err != nil {
 		t.Fatal(err)
@@ -383,12 +383,24 @@ func TestBrokerHookPreservesTaskAndSerializesEndResume(t *testing.T) {
 	out.Reset()
 	clearStart := `{"hook_event_name":"SessionStart","session_id":"new-session","source":"clear"}`
 	newCursors := filepath.Join(t.TempDir(), "claude")
-	if err := brokerHook(context.Background(), server.URL, tokenPath, "claude-code", "", "active", "", newCursors, strings.NewReader(clearStart), &out); err != nil || !strings.Contains(out.String(), "no task binding after /clear") || !strings.Contains(out.String(), "broker_state") {
+	if err := brokerHook(context.Background(), server.URL, tokenPath, "claude-code", "", "active", "", newCursors, true, strings.NewReader(clearStart), &out); err != nil || !strings.Contains(out.String(), "no task binding after /clear") || !strings.Contains(out.String(), "broker_state") || strings.Contains(out.String(), "broker-listen") {
 		t.Fatalf("unbound clear startup: %q, %v", out.String(), err)
 	}
 	out.Reset()
-	if err := brokerHook(context.Background(), server.URL, tokenPath, "claude-code", "task", "active", "", newCursors, strings.NewReader(clearStart), &out); err != nil || strings.Contains(out.String(), "no task binding") {
+	if err := brokerHook(context.Background(), server.URL, tokenPath, "claude-code", "task", "active", "", newCursors, true, strings.NewReader(clearStart), &out); err != nil || strings.Contains(out.String(), "no task binding") {
 		t.Fatalf("bound clear startup: %q, %v", out.String(), err)
+	}
+	var notice struct {
+		Output struct {
+			Context string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &notice); err != nil {
+		t.Fatal(err)
+	}
+	want, _ := json.Marshal([]string{"llewm-orchestrate", "broker-listen", "--endpoint", server.URL, "--token-file", tokenPath, "--session", "new-session", "--task", "task"})
+	if !strings.Contains(notice.Output.Context, string(want)) {
+		t.Fatalf("missing listener arguments: %q", notice.Output.Context)
 	}
 	if err := emit(`{"hook_event_name":"SessionStart","session_id":"session","source":"resume"}`); err != nil {
 		t.Fatal(err)

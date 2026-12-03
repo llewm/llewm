@@ -55,7 +55,7 @@ Engineer commands (authenticate with a private token file):
   broker-inbox SESSION_ID    read the local Codex inbox from the project root
   broker-pull --endpoint URL --token-file PATH --file QUERY.json
   broker-mcp --endpoint URL --token-file PATH (--session ID | --session-env VAR) --agent LABEL [--task ID]
-  broker-hook --endpoint URL --token-file PATH --agent LABEL (--cursor-file PATH | --cursor-dir DIR) [--task ID]
+  broker-hook --endpoint URL --token-file PATH --agent LABEL (--cursor-file PATH | --cursor-dir DIR) [--task ID] [--listen-hint]
               [--state active|ended] (reads session_id and hook_event_name from JSON stdin)
   shared-broker-info --profile NAME.json [--token-file PATH]
   shared-broker-info --endpoint HTTPS_URL --project ID --token-file PATH [--ca-file PATH]
@@ -148,6 +148,7 @@ func run(args []string, out, stderr io.Writer) error {
 	task := flags.String("task", "", "advisory task identifier")
 	takeover := flags.Bool("takeover", false, "replace the active local task listener")
 	cursorFile := flags.String("cursor-file", "", "private per-session hook cursor file")
+	listenHint := flags.Bool("listen-hint", false, "broker-hook: show the optional listener command on bound session startup")
 	cursorDir := flags.String("cursor-dir", "", "private directory for hook cursors derived from each envelope's session_id and the task")
 	sessionEnv := flags.String("session-env", "", "environment variable holding the actual client session identifier, when --session is not given")
 	state := flags.String("state", "active", "hook session observation: active or ended")
@@ -243,7 +244,7 @@ func run(args []string, out, stderr io.Writer) error {
 	case "credential-import":
 		return importCredential(*file, *tokenFile, out)
 	case "broker-hook":
-		return brokerHook(ctx, *endpoint, *tokenFile, *agent, *task, *state, *cursorFile, *cursorDir, os.Stdin, out)
+		return brokerHook(ctx, *endpoint, *tokenFile, *agent, *task, *state, *cursorFile, *cursorDir, *listenHint, os.Stdin, out)
 	case "broker-mcp":
 		token, err := readPrivateToken(*tokenFile)
 		if err != nil {

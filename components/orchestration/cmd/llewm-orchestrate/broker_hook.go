@@ -34,7 +34,7 @@ type hookCursor struct {
 // Its cursor tracks notifications, independently of an agent's inspected inbox.
 // Exactly one of cursorPath and cursorDir is set; cursorDir derives a private
 // per-session/task file so one static host hook configuration serves every session.
-func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cursorPath, cursorDir string, input io.Reader, out io.Writer) error {
+func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cursorPath, cursorDir string, listenHint bool, input io.Reader, out io.Writer) error {
 	if err := transport.ValidateLocalEndpoint(endpoint); err != nil {
 		return err
 	}
@@ -151,6 +151,13 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 		return errors.New("session task changed before pull; cursor not advanced")
 	}
 	var hints []string
+	if listenHint && c.Resume && receipt.TaskID != "" {
+		argv, err := json.Marshal([]string{"llewm-orchestrate", "broker-listen", "--endpoint", endpoint, "--token-file", tokenPath, "--session", event.SessionID, "--task", receipt.TaskID})
+		if err != nil {
+			return err
+		}
+		hints = append(hints, "For optional continuous delivery, start this command in a client monitor using the hook working directory and these exact arguments: "+string(argv)+". Add --takeover only for an intentional listener handoff.")
+	}
 	if event.Name == "SessionStart" && event.Source == "clear" && receipt.TaskID == "" {
 		hints = append(hints, fmt.Sprintf("Local broker session %s has no task binding after /clear. To resume task messages and acknowledgments, recover the intended task ID from your handoff, reconnect the broker MCP adapter for this session, then call broker_state with that task_id and state active. Read broker_pull with inbox pending and after 0 for outstanding messages.", event.SessionID))
 	}
