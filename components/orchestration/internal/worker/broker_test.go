@@ -2,9 +2,12 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"encoding/pem"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -224,4 +227,78 @@ func TestSharedBrokerMCPRejectsMissingScopeAndPlaintext(t *testing.T) {
 			t.Fatal("invalid shared configuration accepted")
 		}
 	}
+}
+
+func TestClaudeClearFollowsParentForDeliveryAndAck(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", root)
+	dir := filepath.Join(root, "sessions")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	pid := os.Getppid()
+	writeRecord := func(id string, startedAt int64) {
+		body, err := json.Marshal(map[string]any{"pid": pid, "sessionId": id, "startedAt": startedAt, "procStart": "123"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, strconv.Itoa(pid)+".json"), body, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeRecord("old", 1)
+	store, err := coordination.OpenBroker(filepath.Join(root, "private", "broker.db"), true, "project", "host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	token, err := store.Enroll(ctx, "engineer", []string{"work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpServer := httptest.NewServer(transport.BrokerHandler(store))
+	defer httpServer.Close()
+	server, err := NewBrokerServer(BrokerConfig{FollowClaude: true, Endpoint: httpServer.URL, Token: token, SessionID: "old", Agent: "claude-code"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := connectClient(t, server)
+	command := func(c coordination.BrokerCommand) coordination.BrokerReceipt {
+		c.SchemaVersion = 1
+		r, err := store.BrokerExecute(ctx, token, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	hook := func(id, state, reason string) {
+		command(coordination.BrokerCommand{Action: "state", RequestID: id + "-" + state, SessionID: id, Agent: "claude-code", State: state, TTLSeconds: 600, ClientLifecycle: reason})
+	}
+	hook("old", "active", "")
+	hook("peer", "active", "")
+	hook("old", "ended", "clear")
+	hook("new", "active", "")
+	writeRecord("new", 1)
+	task := "work"
+	callTool(t, client, "broker_state", BrokerStateInput{RequestID: "bind", TaskID: &task, State: "active", TTLSeconds: 600}, false)
+	send := func(to string) coordination.BrokerReceipt {
+		return command(coordination.BrokerCommand{Action: "message", RequestID: "send-" + to, SessionID: "peer", ToSession: to, Text: "install turn"})
+	}
+	stale := send("old")
+	if !strings.Contains(stale.Warning, "cleared") || send("old") != stale {
+		t.Fatal(stale)
+	}
+	fresh := send("new")
+	inbox := decodeResult[coordination.BrokerFeed](t, callTool(t, client, "broker_pull", BrokerPullInput{Inbox: "pending"}, false))
+	if len(inbox.Events) != 1 || inbox.Events[0].ID != fresh.ID || inbox.TaskID != task {
+		t.Fatal(inbox)
+	}
+	callTool(t, client, "broker_ack", BrokerAckInput{RequestID: "ack-new", ReplyTo: fresh.ID}, false)
+	peer, err := store.BrokerPull(ctx, token, coordination.BrokerQuery{SessionID: "peer", ReplyTo: fresh.ID})
+	if err != nil || len(peer.Events) != 1 || peer.Events[0].Command.SessionID != "new" {
+		t.Fatal(peer, err)
+	}
+	writeRecord("unrelated", 2)
+	callTool(t, client, "broker_inbox", BrokerInboxInput{}, true)
 }

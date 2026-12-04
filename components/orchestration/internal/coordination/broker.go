@@ -246,7 +246,10 @@ func cleanBrokerCommand(c BrokerCommand) (BrokerCommand, error) {
 			return c, errors.New("listen requires a bound task and no message or state fields")
 		}
 	case "message", "ack":
-		if c.KeepTask || c.Resume || c.State != "" || c.Agent != "" || c.Machine != "" || c.TTLSeconds != 0 || (c.ToSession != "" && c.ToTask != "") {
+		if c.Agent != "" {
+			return c, errors.New("agent belongs on state commands; omit it from messages and acknowledgments")
+		}
+		if c.KeepTask || c.Resume || c.State != "" || c.Machine != "" || c.TTLSeconds != 0 || (c.ToSession != "" && c.ToTask != "") {
 			return c, errors.New("message requires at most one recipient and no state fields")
 		}
 		if c.Action == "message" && strings.TrimSpace(c.Text) == "" {
@@ -441,10 +444,13 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 			c.ToSession = parent.Command.SessionID
 		}
 	}
+	var clearedRecipient bool
 	if c.ToSession != "" {
-		if _, err = loadSession(ctx, tx, c.ToSession); err != nil {
+		recipient, err := loadSession(ctx, tx, c.ToSession)
+		if err != nil {
 			return empty, errors.New("recipient session not registered")
 		}
+		clearedRecipient = recipient.Cleared
 	}
 	// The ID is stable across retry and broker restart, and globally names its origin.
 	id := identity.ID + "-" + randomID()
@@ -461,6 +467,9 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 		event.Client = previous.Agent
 	}
 	receipt := BrokerReceipt{SchemaVersion: 1, BrokerID: identity.ID, ID: id, Sequence: seq, Status: "locally_stored", TaskID: c.TaskID}
+	if identity.Scope == "machine" && clearedRecipient && c.Action == "message" {
+		receipt.Warning = "The recipient session was cleared. This message is stored for the old session; contact the current session or its bound task."
+	}
 	if identity.Scope == "machine" && c.ToTask != "" {
 		var bound bool
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sessions

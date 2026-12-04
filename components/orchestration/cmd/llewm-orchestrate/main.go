@@ -250,6 +250,7 @@ func run(args []string, out, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
+		followClaude := !sharedBroker && *session == "" && *sessionEnv == "CLAUDE_CODE_SESSION_ID"
 		if *session == "" && *sessionEnv != "" {
 			if *session = os.Getenv(*sessionEnv); *session == "" {
 				return fmt.Errorf("--session-env %s is unset or empty", *sessionEnv)
@@ -259,7 +260,7 @@ func run(args []string, out, stderr io.Writer) error {
 		if sharedBroker {
 			newServer = worker.NewSharedBrokerServer
 		}
-		server, err := newServer(worker.BrokerConfig{Endpoint: *endpoint, Token: token, SessionID: *session, TaskID: *task, Agent: *agent, Machine: *machine, Project: *project, Authority: authority, CAPEM: caPEM})
+		server, err := newServer(worker.BrokerConfig{FollowClaude: followClaude, Endpoint: *endpoint, Token: token, SessionID: *session, TaskID: *task, Agent: *agent, Machine: *machine, Project: *project, Authority: authority, CAPEM: caPEM})
 		if err != nil {
 			return err
 		}

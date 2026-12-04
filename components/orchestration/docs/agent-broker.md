@@ -146,10 +146,14 @@ owner may explicitly reopen the same session with active state and `resume: true
 (the hook does this only for SessionStart; MCP exposes `resume` on `broker_state`).
 Claude Code sends `SessionEnd` with `reason: clear` on `/clear`. The local
 broker remembers that the old ID was cleared. An MCP adapter still bound to that
-ID refuses session-scoped work, including a bare `resume: true`. Reconnect the
-adapter with the current client session ID, bind the task, and use its cursor.
-When the client supplies per-call session metadata, the adapter also checks it
-against its configured ID. An actual `SessionStart` with `source: resume` for
+ID refuses session-scoped work, including a bare `resume: true`. The local
+`--session-env CLAUDE_CODE_SESSION_ID` adapter resolves the current ID on each
+tool call from its own parent Claude process record or the client's per-call
+metadata. After a clear, bind the intended task with `broker_state` and read
+`broker_pull` with `{"inbox":"pending","after":0}`. Direct messages to the
+new ID go to that session. Sending to a cleared ID returns a warning and
+preserves the original recipient. Clients providing neither identity source
+need to reconnect MCP. Explicit `--session` and shared adapters stay pinned. An actual `SessionStart` with `source: resume` for
 the original ID reopens that session and preserves its binding. Authenticated
 raw pulls can still inspect its history. Upgrade the broker before its hooks
 and adapters; older binaries do not implement the clear distinction.
@@ -197,7 +201,10 @@ session IDs and the same stable task ID. In a fresh client:
 2. Publish active `broker_state` with `task_id: TASK`. With the local adapter,
    `broker_pull` with `{"inbox":"pending","after":0}` reads unacknowledged
    messages addressed to this session or its bound task. The same JSON works
-   with `broker-pull` when you add your own `session_id`. Pages contain at most
+   with `broker-pull` when you add your own `session_id`. Omit command-only
+   fields such as `schema_version` and `action`. A plain pull from zero reads
+   machine activity, including heartbeats. Use `inbox: "pending"` for
+   outstanding deliveries. Pending pages contain at most
    16 messages. Pass the returned broker ID and next offset to page further.
 3. Acknowledge an inspected message with `broker_ack` and its event ID.
    A task ack applies once across the task, including after a broker restart.

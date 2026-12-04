@@ -27,7 +27,7 @@ func brokerRoutes(store *coordination.Store, base string) http.Handler {
 		defer r.Body.Close()
 		var c coordination.BrokerCommand
 		if err := Decode(r.Body, &c); err != nil {
-			writeResponse(w, nil, errors.New("invalid broker JSON, unknown field, trailing data or body too large"))
+			writeResponse(w, nil, brokerDecodeError(err, false))
 			return
 		}
 		out, err := store.BrokerExecute(r.Context(), bearerToken(r), c)
@@ -40,13 +40,32 @@ func brokerRoutes(store *coordination.Store, base string) http.Handler {
 		defer r.Body.Close()
 		var q coordination.BrokerQuery
 		if err := Decode(r.Body, &q); err != nil {
-			writeResponse(w, nil, errors.New("invalid broker query"))
+			writeResponse(w, nil, brokerDecodeError(err, true))
 			return
 		}
 		out, err := store.BrokerPull(r.Context(), bearerToken(r), q)
 		writeResponse(w, out, err)
 	})
 	return mux
+}
+
+// Only name known protocol fields. An arbitrary unknown key can contain
+// sensitive input and must not be echoed into a hook or client diagnostic.
+func brokerDecodeError(err error, pull bool) error {
+	if pull {
+		switch err.Error() {
+		case `json: unknown field "action"`, `json: unknown field "schema_version"`:
+			return errors.New(err.Error() + ": broker-pull takes a query with session_id and optional inbox, without a command envelope")
+		}
+		return errors.New("invalid broker query: use session_id and inbox pending for outstanding messages")
+	}
+	switch err.Error() {
+	case `json: unknown field "inbox"`, `json: unknown field "after"`, `json: unknown field "broker_id"`:
+		return errors.New(err.Error() + ": send pull queries with broker-pull")
+	case `json: unknown field "summary"`:
+		return errors.New("broker-request state uses text for its summary")
+	}
+	return errors.New("invalid broker JSON, unknown field, trailing data or body too large")
 }
 
 // ValidateLocalEndpoint refuses remote destinations for local observations.

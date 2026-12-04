@@ -159,7 +159,7 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 		hints = append(hints, "For optional continuous delivery, start this command in a client monitor using the hook working directory and these exact arguments: "+string(argv)+". Add --takeover only for an intentional listener handoff.")
 	}
 	if event.Name == "SessionStart" && event.Source == "clear" && receipt.TaskID == "" {
-		hints = append(hints, fmt.Sprintf("Local broker session %s has no task binding after /clear. To resume task messages and acknowledgments, recover the intended task ID from your handoff, reconnect the broker MCP adapter for this session, then call broker_state with that task_id and state active. Read broker_pull with inbox pending and after 0 for outstanding messages.", event.SessionID))
+		hints = append(hints, fmt.Sprintf("Local broker session %s has no task binding after /clear. To resume task messages and acknowledgments, recover the intended task ID from your handoff, then call broker_state with that task_id and state active. Read broker_pull with inbox pending and after 0 for outstanding messages.", event.SessionID))
 	}
 	for _, delivery := range feed.Events {
 		if delivery.Command.SessionID == event.SessionID || delivery.Command.Action != "message" && delivery.Command.Action != "ack" {
