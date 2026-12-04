@@ -26,6 +26,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
+      - name: Check release dependency notices
+        if: runner.os == 'Linux'
+        run: python3 components/continuity/scripts/dependency-notices.py --check
       - name: Run developer checks and record evidence
         shell: bash
         env:

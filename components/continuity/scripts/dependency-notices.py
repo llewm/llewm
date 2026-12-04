@@ -42,13 +42,33 @@ def objects(raw):
         raw = raw[end:]
 
 
+def release_environment():
+    # Match setup-go's go-version-file in the signed preview workflow.
+    mod = (ROOT / "components/continuity/go.mod").read_text()
+    version = re.search(r"^go (\d+\.\d+\.\d+)$", mod, re.MULTILINE)
+    if not version:
+        raise SystemExit("Expected an exact Go release in components/continuity/go.mod")
+    return dict(os.environ, GOTOOLCHAIN="go" + version[1], GOWORK="off")
+
+
+def runtime_notices(goroot):
+    parts = []
+    for name in ("LICENSE", "PATENTS"):
+        path = goroot / name
+        if not path.is_file():
+            raise SystemExit(f"Release toolchain is missing {path}; use the official Go distribution")
+        parts.append("\n=== Go runtime / " + name + " ===\n\n" + path.read_text().rstrip() + "\n")
+    return parts
+
+
 def generate():
+    release_env = release_environment()
     modules = {}
     for component, command in COMMANDS.items():
         cwd = ROOT / "components" / component
         for target in TARGETS:
             system, arch = target.split("/")
-            env = dict(os.environ, GOOS=system, GOARCH=arch, CGO_ENABLED="0", GOWORK="off")
+            env = dict(release_env, GOOS=system, GOARCH=arch, CGO_ENABLED="0")
             raw = subprocess.check_output(
                 ["go", "list", "-deps", "-json", "./cmd/" + command], cwd=cwd, env=env, text=True)
             for package in objects(raw):
@@ -63,11 +83,8 @@ def generate():
              "and action-control on the six preview platforms with CGO disabled.\n"
              "Upstream notices remain under their respective terms; Llewm's MIT\n"
              "license does not replace them. Review again when dependencies change.\n"]
-    goroot = Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip())
-    for name in ("LICENSE", "PATENTS"):
-        path = goroot / name
-        if path.is_file():
-            parts.append("\n=== Go runtime / " + name + " ===\n\n" + path.read_text().rstrip() + "\n")
+    goroot = Path(subprocess.check_output(["go", "env", "GOROOT"], env=release_env, text=True).strip())
+    parts.extend(runtime_notices(goroot))
     for (module, version), directory in sorted(modules.items()):
         # Keep nested notices too: libc, for example, embeds separately licensed code.
         paths = sorted(p for p in directory.rglob("*") if p.is_file()

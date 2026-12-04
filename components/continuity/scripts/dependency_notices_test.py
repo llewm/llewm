@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 
 
@@ -10,6 +11,13 @@ spec.loader.exec_module(notices)
 
 
 class DependencyNoticesTest(unittest.TestCase):
+    def test_incomplete_runtime_cannot_generate_a_notice_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            goroot = Path(tmp)
+            (goroot / "LICENSE").write_text("test license")
+            with self.assertRaisesRegex(SystemExit, "PATENTS"):
+                notices.runtime_notices(goroot)
+
     def test_reviewed_repository_library_uses_root_license(self):
         name = "github.com/llewm/llewm/components/privatestorage"
         directory = notices.ROOT / "components/privatestorage"
