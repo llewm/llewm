@@ -33,9 +33,7 @@ class PreviewInstallTest(unittest.TestCase):
                         "target": "linux/amd64", "size": self.archive.stat().st_size,
                         "sha256": hashlib.sha256(self.archive.read_bytes()).hexdigest()}],
         }))
-        fetch = patch.object(installer, "fetch_bundles")
-        fetch.start()
-        self.addCleanup(fetch.stop)
+        (self.bundle / "manifest.sigstore.jsonl").write_text("fixture")
         self.args = installer.argparse.Namespace(tag="v0.1.0-rc.1", bundle=self.bundle,
                                                 component="llewm", bin_dir=self.bin_dir, uninstall=False)
         for attr, value in [("system", "Linux"), ("machine", "x86_64")]:
@@ -52,6 +50,8 @@ class PreviewInstallTest(unittest.TestCase):
         self.assertEqual(argv[4:13], ["--hostname", "github.com", "--repo", "llewm/llewm", "--signer-workflow",
                          "llewm/llewm/.github/workflows/signed-preview.yml", "--source-ref",
                          "refs/tags/v0.1.0-rc.1", "--deny-self-hosted-runners"])
+        self.assertEqual(argv[13], "--bundle")
+        self.assertEqual(Path(argv[14]).name, "manifest.sigstore.jsonl")
         installer.install(self.args)
         self.assertEqual(self.binary.read_bytes(), b"fixture")
         self.args.uninstall = True

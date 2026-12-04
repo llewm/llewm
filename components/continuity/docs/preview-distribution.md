@@ -99,9 +99,9 @@ RC3 tag require Python and an authenticated GitHub CLI.
 
 Use a GitHub CLI supporting `gh attestation verify --bundle --source-ref
 --signer-workflow`. The installer downloads the public manifest and its
-Sigstore bundle anonymously, checks the signed repository ID, workflow and
+detached Sigstore bundle from the public release assets, checks the signed repository ID, workflow and
 exact tag, then verifies the selected archive's size and SHA-256.
-Anonymous GitHub API rate limits apply. No GitHub login is required.
+No GitHub login is required.
 
 ```sh
 sh install-preview.sh v0.1.0-rc.3

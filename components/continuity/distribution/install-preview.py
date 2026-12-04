@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from urllib.request import Request, urlopen
+from urllib.request import urlopen
 import zipfile
 
 HOST = "github.com"
@@ -24,18 +24,6 @@ def sha256(path):
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
-
-
-def fetch_bundles(manifest, destination):
-    url = f"https://api.{HOST}/repos/{REPO}/attestations/sha256:{sha256(manifest)}"
-    request = Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "llewm-preview-installer"})
-    with urlopen(request, timeout=30) as response:
-        attestations = json.load(response)["attestations"]
-    if not attestations:
-        raise ValueError("no published attestation for this manifest")
-    with destination.open("x", encoding="utf-8") as output:
-        for attestation in attestations:
-            print(json.dumps(attestation["bundle"]), file=output)
 
 
 def install(args):
@@ -57,16 +45,16 @@ def install(args):
 
         def acquire(filename):
             path = stage / filename
-            if args.bundle:
+            if args.bundle and (filename != "manifest.sigstore.jsonl" or (args.bundle / filename).exists()):
                 shutil.copyfile(args.bundle / filename, path)
             else:
-                subprocess.run(["gh", "release", "download", args.tag, "--repo", f"{HOST}/{REPO}",
-                                "--pattern", filename, "--output", str(path)], check=True)
+                url = f"https://{HOST}/{REPO}/releases/download/{args.tag}/{filename}"
+                with urlopen(url, timeout=60) as response, path.open("xb") as output:
+                    shutil.copyfileobj(response, output)
             return path
 
         manifest = acquire("manifest.json")
-        bundles = stage / "attestations.jsonl"
-        fetch_bundles(manifest, bundles)
+        bundles = acquire("manifest.sigstore.jsonl")
         verified = subprocess.run(["gh", "attestation", "verify", str(manifest), "--hostname", HOST, "--repo", REPO,
                         "--signer-workflow", WORKFLOW, "--source-ref", "refs/tags/" + args.tag,
                         "--deny-self-hosted-runners", "--bundle", str(bundles), "--format", "json",

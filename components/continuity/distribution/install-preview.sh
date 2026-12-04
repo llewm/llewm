@@ -37,8 +37,10 @@ hash() {
 }
 digest() { result=$(hash "$1") || return 1; printf '%s\n' "${result%% *}"; }
 acquire() {
-    if [ -n "$bundle" ]; then cp "$bundle/$1" "$stage/$1"; else
-        curl -fsSL "https://github.com/llewm/llewm/releases/download/$tag/$1" -o "$stage/$1"
+    if [ -n "$bundle" ] && { [ "$1" != manifest.sigstore.jsonl ] || [ -e "$bundle/$1" ]; }; then
+        cp "$bundle/$1" "$stage/$1"
+    else
+        curl --retry 3 -fsSL "https://github.com/llewm/llewm/releases/download/$tag/$1" -o "$stage/$1" || fail "Download failed for $1"
     fi
 }
 stage=$(mktemp -d)
@@ -48,10 +50,8 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 acquire manifest.json
 manifest=$stage/manifest.json
-sum=$(digest "$manifest")
-curl -fsSL "https://api.github.com/repos/llewm/llewm/attestations/sha256:$sum" -o "$stage/response.json"
-jq -ce '.attestations[].bundle' "$stage/response.json" > "$stage/bundles.jsonl"
-gh attestation verify "$manifest" --hostname github.com --repo llewm/llewm --bundle "$stage/bundles.jsonl" \
+acquire manifest.sigstore.jsonl
+gh attestation verify "$manifest" --hostname github.com --repo llewm/llewm --bundle "$stage/manifest.sigstore.jsonl" \
     --signer-workflow llewm/llewm/.github/workflows/signed-preview.yml --source-ref "refs/tags/$tag" \
     --deny-self-hosted-runners --format json --jq '.[].verificationResult.signature.certificate.sourceRepositoryIdentifier' > "$stage/ids"
 grep -Fxq '1416549572' "$stage/ids" || fail 'Signature belongs to a different repository.'

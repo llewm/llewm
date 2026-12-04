@@ -52,11 +52,12 @@ $stage = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 
 function Get-PreviewFile([string]$Filename) {
     $path = Join-Path $stage $Filename
-    if ($Bundle) {
+    if ($Bundle -and ($Filename -ne 'manifest.sigstore.jsonl' -or (Test-Path -LiteralPath (Join-Path $Bundle $Filename)))) {
         Copy-Item -LiteralPath (Join-Path $Bundle $Filename) -Destination $path
     } else {
-        & gh release download $Tag --repo github.com/llewm/llewm --pattern $Filename --output $path
-        if ($LASTEXITCODE) { throw "Download failed for $Filename" }
+        $url = "https://github.com/llewm/llewm/releases/download/$Tag/$Filename"
+        try { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $path }
+        catch { throw "Download failed for ${Filename}: $_" }
     }
     return $path
 }
@@ -97,14 +98,7 @@ namespace LlewmPreview {
 
 try {
     $manifest = Get-PreviewFile 'manifest.json'
-    $digest = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash
-    $response = Invoke-RestMethod -Uri "https://api.github.com/repos/llewm/llewm/attestations/sha256:$($digest.ToLowerInvariant())" -Headers @{Accept='application/vnd.github+json'} -UserAgent 'llewm-preview-installer'
-    if (!$response.attestations) { throw 'No published attestation for this manifest' }
-    $lines = foreach ($attestation in $response.attestations) {
-        ConvertTo-Json -InputObject $attestation.bundle -Depth 100 -Compress
-    }
-    $bundles = Join-Path $stage 'attestations.jsonl'
-    [IO.File]::WriteAllLines($bundles, [string[]]$lines, [Text.UTF8Encoding]::new($false))
+    $bundles = Get-PreviewFile 'manifest.sigstore.jsonl'
     $ids = & gh attestation verify $manifest --hostname github.com --repo llewm/llewm --bundle $bundles --signer-workflow llewm/llewm/.github/workflows/signed-preview.yml --source-ref "refs/tags/$Tag" --deny-self-hosted-runners --format json --jq '.[].verificationResult.signature.certificate.sourceRepositoryIdentifier'
     if ($LASTEXITCODE -or '1416549572' -notin @($ids)) { throw 'Manifest signature verification failed' }
 
