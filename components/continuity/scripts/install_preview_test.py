@@ -45,7 +45,7 @@ class PreviewInstallTest(unittest.TestCase):
         installer.install(self.args)
         argv = run.call_args.args[0]
         self.assertEqual(argv[:3], ["gh", "attestation", "verify"])
-        self.assertEqual(argv[4:], ["--repo", "github.com/llewm/llewm", "--signer-workflow",
+        self.assertEqual(argv[4:], ["--hostname", "github.com", "--repo", "llewm/llewm", "--signer-workflow",
                          "llewm/llewm/.github/workflows/signed-preview.yml", "--source-ref",
                          "refs/tags/v0.1.0-rc.1", "--deny-self-hosted-runners"])
         installer.install(self.args)

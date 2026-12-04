@@ -12,7 +12,8 @@ import sys
 import tempfile
 import zipfile
 
-REPO = "github.com/llewm/llewm"
+HOST = "github.com"
+REPO = "llewm/llewm"
 WORKFLOW = "llewm/llewm/.github/workflows/signed-preview.yml"
 
 
@@ -46,12 +47,12 @@ def install(args):
             if args.bundle:
                 shutil.copyfile(args.bundle / filename, path)
             else:
-                subprocess.run(["gh", "release", "download", args.tag, "--repo", REPO,
+                subprocess.run(["gh", "release", "download", args.tag, "--repo", f"{HOST}/{REPO}",
                                 "--pattern", filename, "--output", str(path)], check=True)
             return path
 
         manifest = acquire("manifest.json")
-        subprocess.run(["gh", "attestation", "verify", str(manifest), "--repo", REPO,
+        subprocess.run(["gh", "attestation", "verify", str(manifest), "--hostname", HOST, "--repo", REPO,
                         "--signer-workflow", WORKFLOW, "--source-ref", "refs/tags/" + args.tag,
                         "--deny-self-hosted-runners"], check=True)
         data = json.loads(manifest.read_bytes())
