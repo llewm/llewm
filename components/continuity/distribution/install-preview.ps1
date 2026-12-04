@@ -1,13 +1,38 @@
 #requires -Version 5.1
-[CmdletBinding()]
-param(
-    [Parameter(Mandatory, Position=0)][string]$Tag,
-    [Alias('-bundle')][string]$Bundle,
-    [Alias('bin-dir','-bin-dir')][string]$BinDir,
-    [Alias('-component')][ValidateSet('llewm','llewm-orchestrate')][string]$Component = 'llewm',
-    [Alias('-uninstall')][switch]$Uninstall
-)
 $ErrorActionPreference = 'Stop'
+$Tag = $null
+$Bundle = $null
+$BinDir = $null
+$Component = 'llewm'
+$Uninstall = $false
+# Preserve the same GNU-style arguments as the shell installer. Windows
+# PowerShell 5.1 does not bind double-dash options as named parameters.
+for ($i = 0; $i -lt $args.Count; $i++) {
+    $arg = [string]$args[$i]
+    switch -Regex ($arg) {
+        '^(-h|--help|-\?)$' {
+            Write-Output 'Usage: install-preview.ps1 TAG [--bundle DIR] [--bin-dir DIR] [--component NAME] [--uninstall]'
+            return
+        }
+        '^--uninstall$' { $Uninstall = $true }
+        '^--(bundle|bin-dir|component)(=(.*))?$' {
+            $option = $Matches[1]
+            if ($Matches.ContainsKey(3)) { $value = $Matches[3] }
+            else { $i++; $value = $args[$i] }
+            if (!$value) { throw "Missing value for --$option" }
+            switch ($option) {
+                'bundle' { $Bundle = $value }
+                'bin-dir' { $BinDir = $value }
+                'component' { $Component = $value }
+            }
+        }
+        default {
+            if ($arg.StartsWith('-') -or $Tag) { throw "Unexpected argument: $arg" }
+            $Tag = $arg
+        }
+    }
+}
+if ($Component -cnotin 'llewm','llewm-orchestrate') { throw 'Unknown component' }
 if ($Tag -cnotmatch '\Av(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-rc\.(?:0|[1-9][0-9]*)\z') {
     throw 'Expected an exact release-candidate tag.'
 }
