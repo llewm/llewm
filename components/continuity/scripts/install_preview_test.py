@@ -33,6 +33,9 @@ class PreviewInstallTest(unittest.TestCase):
                         "target": "linux/amd64", "size": self.archive.stat().st_size,
                         "sha256": hashlib.sha256(self.archive.read_bytes()).hexdigest()}],
         }))
+        fetch = patch.object(installer, "fetch_bundles")
+        fetch.start()
+        self.addCleanup(fetch.stop)
         self.args = installer.argparse.Namespace(tag="v0.1.0-rc.1", bundle=self.bundle,
                                                 component="llewm", bin_dir=self.bin_dir, uninstall=False)
         for attr, value in [("system", "Linux"), ("machine", "x86_64")]:
@@ -42,10 +45,11 @@ class PreviewInstallTest(unittest.TestCase):
 
     @patch.object(installer.subprocess, "run")
     def test_pinned_install_repeat_and_remove(self, run):
+        run.return_value.stdout = "1416549572\n"
         installer.install(self.args)
         argv = run.call_args.args[0]
         self.assertEqual(argv[:3], ["gh", "attestation", "verify"])
-        self.assertEqual(argv[4:], ["--hostname", "github.com", "--repo", "llewm/llewm", "--signer-workflow",
+        self.assertEqual(argv[4:13], ["--hostname", "github.com", "--repo", "llewm/llewm", "--signer-workflow",
                          "llewm/llewm/.github/workflows/signed-preview.yml", "--source-ref",
                          "refs/tags/v0.1.0-rc.1", "--deny-self-hosted-runners"])
         installer.install(self.args)
@@ -53,6 +57,13 @@ class PreviewInstallTest(unittest.TestCase):
         self.args.uninstall = True
         installer.install(self.args)
         self.assertFalse(self.binary.exists())
+
+    @patch.object(installer.subprocess, "run")
+    def test_verified_identity_must_match_publisher_repository_id(self, run):
+        run.return_value.stdout = "1234\n"
+        with self.assertRaisesRegex(ValueError, "different repository"):
+            installer.install(self.args)
+        self.assertFalse(self.bin_dir.exists())
 
     @patch.object(installer.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "gh"))
     def test_failed_attestation_leaves_target_untouched(self, _run):
@@ -62,6 +73,7 @@ class PreviewInstallTest(unittest.TestCase):
 
     @patch.object(installer.subprocess, "run")
     def test_wrong_manifest_version_or_asset_rejected(self, _run):
+        _run.return_value.stdout = "1416549572\n"
         self.args.tag = "v0.1.0-rc.2"
         with self.assertRaisesRegex(ValueError, "requested release"):
             installer.install(self.args)
@@ -73,6 +85,7 @@ class PreviewInstallTest(unittest.TestCase):
 
     @patch.object(installer.subprocess, "run")
     def test_preserve_existing_installation(self, _run):
+        _run.return_value.stdout = "1416549572\n"
         self.bin_dir.mkdir()
         self.binary.write_bytes(b"fixture")
         for uninstall in [False, True]:

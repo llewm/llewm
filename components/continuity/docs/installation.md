@@ -732,8 +732,7 @@ This checked a binary update with the same schema and writer floor, not a
 migration or Homebrew-managed upgrade.
 
 Actual Homebrew install/audit/test, native macOS/Windows, and live-client
-qualification remain pending. A public Homebrew tap and signed prebuilt
-installers are not yet available. The [signed preview runbook](preview-distribution.md#signed-release-candidates) covers staged candidate installation and verification.
+qualification remain pending. The [signed preview runbook](preview-distribution.md#signed-release-candidates) covers installation from a published release candidate and verification of staged bundles.
 
 ## Remove or disable an installation
 

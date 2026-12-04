@@ -1,0 +1,53 @@
+name: Public preview installer
+on:
+  push:
+    paths:
+      - 'components/continuity/distribution/**'
+      - '.github/workflows/preview-installer-check.yml'
+  pull_request:
+    paths:
+      - 'components/continuity/distribution/**'
+      - '.github/workflows/preview-installer-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      GH_CONFIG_DIR: ${{ github.workspace }}/.preview-gh-config
+      GH_PROMPT_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install and remove from the public release without Python
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -eu
+          test -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}"
+          cd "$RUNNER_TEMP"
+          cp "$GITHUB_WORKSPACE/components/continuity/distribution/install-preview.sh" .
+          sh install-preview.sh v0.1.0-rc.3 --component llewm-orchestrate --bin-dir "$RUNNER_TEMP/bin"
+          test "$("$RUNNER_TEMP/bin/llewm-orchestrate" --version)" = 0.1.0-rc.3
+          sh install-preview.sh v0.1.0-rc.3 --component llewm-orchestrate --bin-dir "$RUNNER_TEMP/bin" --uninstall
+          test ! -e "$RUNNER_TEMP/bin/llewm-orchestrate"
+      - name: Install and remove with Windows PowerShell and no Python helper
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          if ($env:GH_TOKEN -or $env:GITHUB_TOKEN) { throw 'Expected a logged-out GitHub CLI' }
+          Set-Location $env:RUNNER_TEMP
+          Copy-Item "$env:GITHUB_WORKSPACE/components/continuity/distribution/install-preview.ps1" .
+          $bin = Join-Path $env:RUNNER_TEMP 'bin'
+          .\install-preview.ps1 v0.1.0-rc.3 --component llewm-orchestrate --bin-dir $bin
+          if ((& "$bin/llewm-orchestrate.exe" --version) -ne '0.1.0-rc.3') { throw 'Unexpected version' }
+          .\install-preview.ps1 v0.1.0-rc.3 --component llewm-orchestrate --bin-dir $bin --uninstall
+          if (Test-Path "$bin/llewm-orchestrate.exe") { throw 'Removal failed' }

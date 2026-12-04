@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from urllib.request import Request, urlopen
 import zipfile
 
 HOST = "github.com"
@@ -23,6 +24,18 @@ def sha256(path):
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def fetch_bundles(manifest, destination):
+    url = f"https://api.{HOST}/repos/{REPO}/attestations/sha256:{sha256(manifest)}"
+    request = Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "llewm-preview-installer"})
+    with urlopen(request, timeout=30) as response:
+        attestations = json.load(response)["attestations"]
+    if not attestations:
+        raise ValueError("no published attestation for this manifest")
+    with destination.open("x", encoding="utf-8") as output:
+        for attestation in attestations:
+            print(json.dumps(attestation["bundle"]), file=output)
 
 
 def install(args):
@@ -52,9 +65,15 @@ def install(args):
             return path
 
         manifest = acquire("manifest.json")
-        subprocess.run(["gh", "attestation", "verify", str(manifest), "--hostname", HOST, "--repo", REPO,
+        bundles = stage / "attestations.jsonl"
+        fetch_bundles(manifest, bundles)
+        verified = subprocess.run(["gh", "attestation", "verify", str(manifest), "--hostname", HOST, "--repo", REPO,
                         "--signer-workflow", WORKFLOW, "--source-ref", "refs/tags/" + args.tag,
-                        "--deny-self-hosted-runners"], check=True)
+                        "--deny-self-hosted-runners", "--bundle", str(bundles), "--format", "json",
+                        "--jq", ".[].verificationResult.signature.certificate.sourceRepositoryIdentifier"],
+                       check=True, stdout=subprocess.PIPE, text=True)
+        if "1416549572" not in verified.stdout.splitlines():
+            raise ValueError("signature belongs to a different repository")
         data = json.loads(manifest.read_bytes())
         if (data["schema_version"], data["channel"], data["version"]) != (1, "preview", version):
             raise ValueError("manifest differs from the requested release")

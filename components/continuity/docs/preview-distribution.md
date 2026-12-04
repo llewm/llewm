@@ -85,18 +85,30 @@ as a workflow artifact. Native jobs verify a fresh CLI install, version/commit
 and removal. Review those results before copying the same files to a GitHub
 prerelease. The publisher job has read-only repository contents permission.
 
-For a fresh CLI install, use the three files in `components/continuity/distribution`
-from a trusted copy of the tagged source (they may be downloaded without a
-checkout). Install Python 3.8+ and a GitHub CLI supporting
-`gh attestation verify --source-ref --signer-workflow`; authenticate gh for
-attestation access. Run the appropriate entry point with the exact published tag:
+For a fresh per-user CLI install, download the installer from a trusted
+revision of `components/continuity/distribution`. These scripts work with
+published signed candidates starting with RC3. The scripts in the original
+RC3 tag require Python and an authenticated GitHub CLI.
+
+- **Windows:** Download `install-preview.ps1`. Run it in Windows PowerShell
+  5.1 or PowerShell 7 with GitHub CLI installed.
+- **Linux and macOS:** Download `install-preview.sh`. The shell path uses
+  GitHub CLI, curl, jq, unzip and standard system utilities. Alternatively,
+  place `install-preview.py` beside the shell script to use the Python 3.8+
+  fallback when jq or unzip is unavailable.
+
+Use a GitHub CLI supporting `gh attestation verify --bundle --source-ref
+--signer-workflow`. The installer downloads the public manifest and its
+Sigstore bundle anonymously, checks the signed repository ID, workflow and
+exact tag, then verifies the selected archive's size and SHA-256.
+Anonymous GitHub API rate limits apply. No GitHub login is required.
 
 ```sh
-sh install-preview.sh v0.1.0-rc.1
+sh install-preview.sh v0.1.0-rc.3
 ```
 
 ```powershell
-.\install-preview.ps1 v0.1.0-rc.1
+.\install-preview.ps1 v0.1.0-rc.3
 ```
 
 The tag above illustrates the format. To qualify a staged workflow artifact,
