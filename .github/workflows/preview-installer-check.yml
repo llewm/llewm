@@ -3,10 +3,12 @@ on:
   push:
     paths:
       - 'components/continuity/distribution/**'
+      - 'components/continuity/scripts/install_preview_test.py'
       - '.github/workflows/preview-installer-check.yml'
   pull_request:
     paths:
       - 'components/continuity/distribution/**'
+      - 'components/continuity/scripts/install_preview_test.py'
       - '.github/workflows/preview-installer-check.yml'
   workflow_dispatch:
 
@@ -27,6 +29,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Check offline upgrade instructions and local installer fixtures
+        working-directory: components/continuity/scripts
+        run: python -B -m unittest -v install_preview_test
       - name: Install and remove from the public release without Python
         if: runner.os != 'Windows'
         shell: bash

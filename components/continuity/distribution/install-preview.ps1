@@ -1,5 +1,41 @@
 #requires -Version 5.1
 $ErrorActionPreference = 'Stop'
+if ($args.Count -eq 1 -and $args[0] -eq '--upgrade-guide') {
+    @'
+Upgrading an existing Llewm installation
+
+1. Stage NEW_TAG with --bin-dir EMPTY_DIR. Keep the old executable, exact tag,
+   config and matching plugins. Stop affected clients, hooks, sync and services.
+2. For each user/global home, preserve registry.db and any SQLite sidecars in a
+   private backup while writers are stopped. Compare file hashes. Run the staged
+   llewm registry list --output json. Include unregistered roots, offline volumes
+   and custom state paths. Leave unavailable stores pending. Reuse original overrides.
+3. Use the staged llewm and the owning root of each distinct Continuity store.
+   For a legacy .continuity layout, first preview the move:
+     llewm --project-root ROOT project migrate-layout
+   See components/continuity/docs/project-layout.md for prerequisites and recovery.
+   For each supported layout, inspect the schema:
+     llewm --project-root ROOT database status
+   If pending, use the exact applied and target names reported by status:
+     llewm --project-root ROOT database migrate --from APPLIED --to TARGET
+   Check the backup and integrity receipt and rerun status. Require current.
+   Supported registry upgrades run on writable project open. For a newer or
+   unsupported schema, retain the matching binary and data and stop the cutover.
+4. For each local broker, shared broker (including each registry entry), and
+   coordinator, find its database in service configuration. With writers stopped,
+   back up the database and sidecars together, preserve permissions, and verify
+   a private copy with the candidate. If it refuses the format, keep the old
+   service and data together. Never initialize a replacement over an existing DB.
+   See components/orchestration/docs/installation.md for service checks.
+5. For an installer-owned preview, run this installer with OLD_TAG --uninstall,
+   then NEW_TAG, using the original --bin-dir and --component on both commands.
+   For --bundle use the matching bundle for each tag. For other installations,
+   upgrade through their package owner. Restart affected services and clients.
+   Verify versions, project doctor, registry routes and broker/coordinator identity.
+   Recover with the matching saved binary and data, accounting for intervening writes.
+'@
+    return
+}
 $Tag = $null
 $Bundle = $null
 $BinDir = $null
@@ -11,7 +47,7 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     $arg = [string]$args[$i]
     switch -Regex ($arg) {
         '^(-h|--help|-\?)$' {
-            Write-Output 'Usage: install-preview.ps1 TAG [--bundle DIR] [--bin-dir DIR] [--component NAME] [--uninstall]'
+            Write-Output 'Usage: install-preview.ps1 TAG [--bundle DIR] [--bin-dir DIR] [--component NAME] [--uninstall] | --upgrade-guide'
             return
         }
         '^--uninstall$' { $Uninstall = $true }
@@ -123,10 +159,10 @@ try {
         if ($item -and ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))) { throw "Expected an ordinary file at $path" }
     }
     if ([IO.File]::Exists($ownership) -and (Get-FileHash -LiteralPath $ownership).Hash -ne (Get-FileHash -LiteralPath $candidate).Hash) {
-        throw 'Existing preview differs; use the documented upgrade procedure'
+        throw 'Existing preview differs; run this installer with --upgrade-guide'
     }
     if ([IO.File]::Exists($destination)) {
-        if (![IO.File]::Exists($ownership) -or (Get-FileId $destination) -ne (Get-FileId $ownership)) { throw 'Existing executable has different ownership' }
+        if (![IO.File]::Exists($ownership) -or (Get-FileId $destination) -ne (Get-FileId $ownership)) { throw 'Existing executable has different ownership. See --upgrade-guide.' }
         if ($Uninstall) { [IO.File]::Delete($destination); [IO.File]::Delete($ownership) }
     } elseif ($Uninstall) {
         if ([IO.File]::Exists($ownership)) { [IO.File]::Delete($ownership) }
@@ -143,3 +179,5 @@ try {
         Write-Output "Installed $destination"
     }
 } finally { Remove-Item -LiteralPath $stage -Force -Recurse }
+
+if (!$Uninstall) { Write-Output 'Existing stores or services? Run this installer with --upgrade-guide.' }

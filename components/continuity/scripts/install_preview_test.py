@@ -2,6 +2,9 @@
 import hashlib
 import importlib.util
 import json
+import os
+import shutil
+import sys
 from pathlib import Path
 import subprocess
 import tempfile
@@ -93,3 +96,65 @@ class PreviewInstallTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "installed executable differs"):
                 installer.install(self.args)
             self.assertEqual(self.binary.read_bytes(), b"fixture")
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("perl"),
+                         "requires Linux shell utilities and core Perl JSON support")
+    def test_standalone_shell_upgrade_without_jq_or_python(self):
+        # Both archives use the host target. Only the attestation service is stubbed.
+        tools = self.bundle / "tools"
+        tools.mkdir()
+        for tool in ("sh", "cat", "cp", "cmp", "chmod", "grep", "ln", "mkdir",
+                     "mktemp", "perl", "rm", "sha256sum", "uname", "unzip", "wc"):
+            (tools / tool).symlink_to(shutil.which(tool))
+        gh = tools / "gh"
+        gh.write_text("#!/bin/sh\necho 1416549572\n")
+        gh.chmod(0o755)
+        script = source.with_suffix(".sh")
+        env = dict(os.environ, PATH=str(tools))
+        def invoke(tag, bundle, *args, ok=True):
+            return subprocess.run(["sh", str(script), tag, "--bundle", str(bundle),
+                                   "--bin-dir", str(self.bin_dir), *args], env=env,
+                                  check=ok, capture_output=True, text=True)
+
+        def release(tag, payload):
+            bundle = self.bundle / tag
+            bundle.mkdir()
+            arch = {"aarch64": "arm64", "x86_64": "amd64"}[os.uname().machine]
+            archive = bundle / f"llewm-{tag[1:]}-linux-{arch}.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                z.writestr("llewm", payload)
+            data = json.loads(self.manifest.read_bytes())
+            data.update(version=tag[1:])
+            data["assets"][0].update(name=archive.name, target=f"linux/{arch}",
+                                     size=archive.stat().st_size,
+                                     sha256=hashlib.sha256(archive.read_bytes()).hexdigest())
+            (bundle / "manifest.json").write_text(json.dumps(data))
+            (bundle / "manifest.sigstore.jsonl").write_text("fixture")
+            return bundle
+
+        old, new = "v0.1.0-rc.1", "v0.1.0-rc.2"
+        first, second = release(old, b"old"), release(new, b"new")
+        invoke(old, first)
+        result = invoke(new, second, ok=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--upgrade-guide", result.stderr)
+        self.assertEqual(self.binary.read_bytes(), b"old")
+        invoke(old, first, "--uninstall")
+        invoke(new, second)
+        self.assertEqual(self.binary.read_bytes(), b"new")
+        with next(second.glob("*.zip")).open("ab") as stream:
+            stream.write(b"changed")
+        self.assertNotEqual(invoke(new, second, "--uninstall", ok=False).returncode, 0)
+        self.assertEqual(self.binary.read_bytes(), b"new")
+
+    def test_standalone_upgrade_guides_match(self):
+        commands = [[sys.executable, str(source)]]
+        if os.name == "posix":
+            commands.append(["sh", str(source.with_suffix(".sh"))])
+        ps = shutil.which("pwsh") or shutil.which("powershell")
+        if ps:
+            commands.append([ps, "-NoProfile", "-File", str(source.with_suffix(".ps1"))])
+        for command in commands:
+            with self.subTest(command=command):
+                guide = subprocess.check_output(command + ["--upgrade-guide"], text=True)
+                self.assertEqual(guide.strip(), installer.UPGRADE_GUIDE)

@@ -18,6 +18,39 @@ REPO = "llewm/llewm"
 WORKFLOW = "llewm/llewm/.github/workflows/signed-preview.yml"
 
 
+UPGRADE_GUIDE = """Upgrading an existing Llewm installation
+
+1. Stage NEW_TAG with --bin-dir EMPTY_DIR. Keep the old executable, exact tag,
+   config and matching plugins. Stop affected clients, hooks, sync and services.
+2. For each user/global home, preserve registry.db and any SQLite sidecars in a
+   private backup while writers are stopped. Compare file hashes. Run the staged
+   llewm registry list --output json. Include unregistered roots, offline volumes
+   and custom state paths. Leave unavailable stores pending. Reuse original overrides.
+3. Use the staged llewm and the owning root of each distinct Continuity store.
+   For a legacy .continuity layout, first preview the move:
+     llewm --project-root ROOT project migrate-layout
+   See components/continuity/docs/project-layout.md for prerequisites and recovery.
+   For each supported layout, inspect the schema:
+     llewm --project-root ROOT database status
+   If pending, use the exact applied and target names reported by status:
+     llewm --project-root ROOT database migrate --from APPLIED --to TARGET
+   Check the backup and integrity receipt and rerun status. Require current.
+   Supported registry upgrades run on writable project open. For a newer or
+   unsupported schema, retain the matching binary and data and stop the cutover.
+4. For each local broker, shared broker (including each registry entry), and
+   coordinator, find its database in service configuration. With writers stopped,
+   back up the database and sidecars together, preserve permissions, and verify
+   a private copy with the candidate. If it refuses the format, keep the old
+   service and data together. Never initialize a replacement over an existing DB.
+   See components/orchestration/docs/installation.md for service checks.
+5. For an installer-owned preview, run this installer with OLD_TAG --uninstall,
+   then NEW_TAG, using the original --bin-dir and --component on both commands.
+   For --bundle use the matching bundle for each tag. For other installations,
+   upgrade through their package owner. Restart affected services and clients.
+   Verify versions, project doctor, registry routes and broker/coordinator identity.
+   Recover with the matching saved binary and data, accounting for intervening writes."""
+
+
 def sha256(path):
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -82,10 +115,10 @@ def install(args):
             raise ValueError("installation paths must not be symlinks")
         candidate = stage / binary
         if ownership.exists() and (not ownership.is_file() or sha256(ownership) != sha256(candidate)):
-            raise ValueError("existing preview differs; use the documented upgrade procedure")
+            raise ValueError("existing preview differs; run this installer with --upgrade-guide")
         if destination.exists():
             if not ownership.exists() or not destination.samefile(ownership):
-                raise ValueError("installed executable differs in ownership; preserve the existing installation")
+                raise ValueError("installed executable differs in ownership; see --upgrade-guide")
             if args.uninstall:
                 destination.unlink()
                 ownership.unlink(missing_ok=True)
@@ -111,13 +144,18 @@ def install(args):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("--upgrade-guide", action="version", version=UPGRADE_GUIDE,
+                        help="show executable upgrade and database migration steps")
     parser.add_argument("tag")
     parser.add_argument("--bundle", type=Path, help="directory containing staged release files")
     parser.add_argument("--bin-dir", type=Path)
     parser.add_argument("--component", choices=["llewm", "llewm-orchestrate"], default="llewm")
     parser.add_argument("--uninstall", action="store_true", help="remove only the matching executable")
     try:
-        install(parser.parse_args())
+        args = parser.parse_args()
+        install(args)
+        if not args.uninstall:
+            print("Existing stores or services? Run this installer with --upgrade-guide.")
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
         sys.exit(f"preview installer: {error}")

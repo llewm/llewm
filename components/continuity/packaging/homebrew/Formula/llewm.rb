@@ -34,6 +34,9 @@ class Llewm < Formula
       This is a pinned source preview. Install the matching Llewm client plugin
       from commit 43adc25cb586ac1aa4accd00dd34fa64e3dfb5bd separately.
       Stop clients and MCP processes before upgrades; restart and verify afterward.
+      Inventory all roots and configured stores, including ones absent from the
+      machine registry. Preserve registry.db and sidecars with writers stopped.
+      Run llewm --project-root ROOT database status for each distinct store.
       Database migrations require an explicit integrity-checked backup and migrate
       operation. Installing or removing this formula does not migrate or delete
       project stores, global guidance, or private memory history.

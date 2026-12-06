@@ -41,7 +41,8 @@ When selecting a newer source commit, update the pin, package version, test
 expectation, and matching client plugin together; qualify `brew upgrade` once
 two formula versions exist. Same-version reinstall does not establish upgrade
 behavior. Use the backup/migration gates in [installation](../../docs/installation.md)
-when schemas change.
+when schemas change. The [machine upgrade inventory](../../docs/preview-distribution.md#upgrade-an-existing-machine)
+also covers the global registry, custom stores and separately managed services.
 
 After disabling the plugin and stopping its processes, use
 `brew uninstall llewm/preview/llewm`. Verify project stores, global guidance,

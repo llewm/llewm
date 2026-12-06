@@ -93,9 +93,11 @@ RC3 tag require Python and an authenticated GitHub CLI.
 - **Windows:** Download `install-preview.ps1`. Run it in Windows PowerShell
   5.1 or PowerShell 7 with GitHub CLI installed.
 - **Linux and macOS:** Download `install-preview.sh`. The shell path uses
-  GitHub CLI, curl, jq, unzip and standard system utilities. Alternatively,
-  place `install-preview.py` beside the shell script to use the Python 3.8+
-  fallback when jq or unzip is unavailable.
+  GitHub CLI, unzip, a SHA-256 utility and standard shell tools. For JSON it
+  uses either jq or Perl with its core JSON::PP module. Downloads use curl.
+  With Python 3.8+ already available, you can instead run `install-preview.py`
+  directly with the same arguments. It uses only the standard library and
+  GitHub CLI. The shell script can also delegate to this helper beside it.
 
 Use a GitHub CLI supporting `gh attestation verify --bundle --source-ref
 --signer-workflow`. The installer downloads the public manifest and its
@@ -119,6 +121,34 @@ with `--component llewm-orchestrate` for coordination, including PeerDrop. Use
 `llewm install --client codex --dry-run` or `--client claude-code --dry-run` to
 review the embedded matching plugin before installing it. Add `--bin-dir DIRECTORY` to choose a destination,
 and add that directory to PATH if needed. Rerun the same command with
-`--uninstall` to remove the matching executable. A different existing binary
-requires the [upgrade procedure](installation.md). Project data and plugin
-registration are outside this initial CLI installer.
+`--uninstall` to remove the matching executable.
+
+### Upgrade an existing machine
+
+Run the installer with just `--upgrade-guide` for offline instructions, including
+when a fresh binary directory points at existing data. Stage the new tag in a
+separate directory first. Invoke that candidate by absolute path during checks.
+Keep the old signed bundle, executable, plugin and configuration for recovery.
+
+| Store | Inventory and upgrade |
+| --- | --- |
+| Continuity project or workspace | Run `llewm registry list --output json` for each user and configured global home. Supplement the list with known unregistered roots, custom databases and unavailable volumes. Preserve each project's overrides and migrate each distinct store once from its owning root. Record inaccessible stores as pending. |
+| Machine registry | Preserve `registry.db` in the Continuity global directory (including `CONTINUITY_GLOBAL_HOME` overrides) and its SQLite sidecars with writers stopped. Verify the backup before the first writable project open. That open upgrades supported older registry versions. Recheck routes afterward. |
+| Coordinator, local broker and shared broker | Inventory each service's configured `--db` and each project database in shared-broker registry files. Stop writers, preserve the database and sidecars together in private storage, verify the backup, and check compatibility on a separate copy. If the candidate rejects its store, retain the existing deployment until a supported transition is available. Follow the [orchestration upgrade procedure](../../orchestration/docs/installation.md#upgrade-an-existing-installation). |
+
+For a legacy layout, preview `llewm --project-root ROOT project migrate-layout`
+and follow the [layout migration and recovery instructions](project-layout.md)
+before opening the project normally. For a supported layout use
+`llewm --project-root ROOT database status`. When pending, use its exact
+migration names with `llewm --project-root ROOT database migrate --from APPLIED --to TARGET`.
+Verify the backup integrity, database integrity, foreign-key count and final
+current status. Keep the receipts. [Database migration and backups](installation.md)
+
+Once stores are ready and writers are stopped, run the installer twice with the
+original bin directory and component. First pass the installed tag and
+`--uninstall`, then pass the new tag to install. For local bundles, pass the
+corresponding bundle directory each time. A package-managed executable must
+be upgraded by its owner. If activation fails, keep writers stopped and recover
+using the saved executable and compatible data. Review intervening writes before
+restoring a snapshot. Restart services and client integrations and verify their
+running version, project identity and broker identity.
