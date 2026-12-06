@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -436,5 +438,92 @@ func TestWorkspaceMergeRefusesDifferentLineages(t *testing.T) {
 	}
 	if err, _ := runCLIError("workspace", "change", "--mode", "unified", "--apply", "--confirm", plan.Confirmation); err == nil || !strings.Contains(err.Error(), "blocked") {
 		t.Fatalf("mismatched lineage merge applied: %v", err)
+	}
+}
+
+func TestNamedFederatedWorkspaces(t *testing.T) {
+	t.Setenv("CONTINUITY_GLOBAL_HOME", t.TempDir())
+	t.Setenv("CONTINUITY_HOME", "")
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	groups := [][]string{{"one", "a", "b", "c"}, {"two", "d", "e", "f"}}
+	for _, g := range groups {
+		args := []string{"workspace", "init", "--workspace", g[0], "--write"}
+		for _, name := range g[1:] {
+			for _, cmd := range [][]string{{"init", "-q", name}, {"-C", name, "-c", "user.name=test", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", name}} {
+				if out, err := exec.Command("git", cmd...).CombinedOutput(); err != nil {
+					t.Fatalf("git: %v %s", err, out)
+				}
+			}
+			args = append(args, "--member", name)
+		}
+		runCLI(t, "", args...)
+	}
+	if err, _ := runCLIError("workspace", "show"); err == nil || !strings.Contains(err.Error(), "one, two") {
+		t.Fatalf("ambiguous root: %v", err)
+	}
+	if err, _ := runCLIError("workspace", "init", "--workspace", "three", "--member", "a", "--write"); err == nil {
+		t.Fatal("overlap accepted")
+	}
+	if err, _ := runCLIError("workspace", "change", "--workspace", "one", "--mode", "unified"); err == nil {
+		t.Fatal("named unified transition accepted")
+	}
+	ids := map[string]bool{}
+	for _, g := range groups {
+		for _, name := range g[1:] {
+			dir := filepath.Join(root, name)
+			t.Chdir(dir)
+			runCLI(t, "", "init")
+			v := projectShow(t)
+			if v.Workspace == nil || v.Workspace.Key != g[0] || v.Root != dir || ids[v.ProjectID] || v.Checkout.Member != name {
+				t.Fatalf("%s: %+v", name, v)
+			}
+			ids[v.ProjectID] = true
+			if name == g[1] {
+				runCLI(t, "", "checkpoint", "create", "--task-id", name, "--task", "Work in "+name, "--summary", "Local history", "--next", "Continue")
+				out := runCLI(t, `{"session_id":"test","hook_event_name":"SessionStart","source":"startup"}`, "hook", "codex")
+				if !strings.Contains(out, "Work in "+name) {
+					t.Fatalf("wrong hook bootstrap for %s: %s", name, out)
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), mcpIntegrationTimeout)
+				child := mcpTestCommand(ctx)
+				child.Dir = root
+				child.Env = append(os.Environ(), "LLEWM_TEST_MCP_PROCESS=1", "LLEWM_TEST_PROJECT_ROOT="+dir)
+				session, err := mcp.NewClient(&mcp.Implementation{Name: "named-workspace-test", Version: "1"}, nil).Connect(ctx, &mcp.CommandTransport{Command: child}, nil)
+				if err != nil {
+					cancel()
+					t.Fatal(err)
+				}
+				result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "continuity_brief", Arguments: map[string]any{"ref": "task:" + name}})
+				session.Close()
+				cancel()
+				if err != nil || result.IsError {
+					t.Fatalf("wrong MCP store for %s: %v %v", name, result, err)
+				}
+
+			}
+		}
+		t.Chdir(root)
+		runCLI(t, "", "workspace", "editor", "--workspace", g[0], "--write")
+		data, err := os.ReadFile(filepath.Join(root, g[0]+".code-workspace"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var view struct{ Folders []struct{ Path string } }
+		if err := json.Unmarshal(data, &view); err != nil || len(view.Folders) != 3 {
+			t.Fatalf("editor: %s %v", data, err)
+		}
+		for i, folder := range view.Folders {
+			if folder.Path != g[i+1] {
+				t.Fatalf("wrong editor folder %s", folder.Path)
+			}
+			runCLI(t, "", "workspace", "route", "--workspace", g[0], folder.Path)
+		}
+	}
+	if err, _ := runCLIError("workspace", "route", "--workspace", "one", "d"); err == nil {
+		t.Fatal("cross-group route")
 	}
 }

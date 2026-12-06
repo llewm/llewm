@@ -75,7 +75,8 @@ Continuity component and are not aliases for old executable names.
 A linked worktree/submodule uses its owner's store unless it has a local project
 footprint. Legacy state still establishes that scope so it can fail closed rather
 than silently borrowing a different store. Unified/federated workspace manifests
-now live at `.llewm/workspace.toml`.
+live at `.llewm/workspace.toml`. A common parent can instead hold disjoint
+federated groups at `.llewm/workspaces/KEY.toml`. See the [six-repository example](../../../docs/multi-repo-and-sync.md#two-vs-code-workspaces-in-one-directory).
 
 For a unified workspace whose root is outside Git, there is no Git index or
 effective root ignore file to check. Do not initialize a Git repository to satisfy

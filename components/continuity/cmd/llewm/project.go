@@ -104,6 +104,25 @@ func projectCommand() *cobra.Command {
 
 func workspaceCommand() *cobra.Command {
 	parent := &cobra.Command{Use: "workspace", Short: "Group several repositories under one folder into a workspace"}
+	var key string
+	parent.PersistentFlags().StringVar(&key, "workspace", "", "named federated workspace key")
+	list := &cobra.Command{Use: "list", Short: "List workspace manifests in this folder", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		root, err := workspaceRoot(cmd)
+		if err != nil {
+			return err
+		}
+		groups, err := project.Workspaces(root)
+		if err != nil {
+			return err
+		}
+		for _, w := range groups {
+			if w.Key != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t", w.Key)
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", w.Name, w.Mode, w.ManifestPath())
+		}
+		return nil
+	}}
 	var showOutput string
 	show := &cobra.Command{
 		Use:   "show",
@@ -114,7 +133,7 @@ func workspaceCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			workspace, err := project.LoadWorkspace(dir)
+			workspace, err := selectedWorkspace(dir, key)
 			if err != nil {
 				return err
 			}
@@ -168,7 +187,7 @@ func workspaceCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			workspace, err := project.LoadWorkspace(dir)
+			workspace, err := selectedWorkspace(dir, key)
 			if err != nil {
 				return err
 			}
@@ -196,6 +215,7 @@ func workspaceCommand() *cobra.Command {
 	}
 	route.Flags().StringVar(&routeOutput, "output", "text", "text or json")
 	var name, mode string
+	var members []string
 	var write bool
 	initialize := &cobra.Command{
 		Use:   "init",
@@ -206,14 +226,33 @@ func workspaceCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if existing, err := project.LoadWorkspace(dir); err != nil || existing != nil {
-				if err == nil {
-					err = fmt.Errorf("%s already exists; edit it directly", project.WorkspacePath(dir))
+			var proposal project.Workspace
+			var warnings []string
+			if key == "" {
+				if len(members) > 0 {
+					return fmt.Errorf("--member requires --workspace KEY")
 				}
+				proposal, warnings, err = project.ProposeWorkspace(dir, name, mode)
+			} else {
+				if cmd.Flags().Changed("mode") && mode != project.ModeFederated {
+					return fmt.Errorf("named workspaces require federated mode")
+				}
+				if len(members) == 0 {
+					return fmt.Errorf("specify the group's repositories with --member PATH")
+				}
+				proposal = project.Workspace{Root: dir, Key: key, Mode: project.ModeFederated, SchemaVersion: 1, Name: name}
+				if proposal.Name == "" {
+					proposal.Name = key
+				}
+				for _, m := range members {
+					proposal.Members = append(proposal.Members, project.Member{Path: m})
+				}
+				err = proposal.Validate()
+			}
+			if err != nil {
 				return err
 			}
-			proposal, warnings, err := project.ProposeWorkspace(dir, name, mode)
-			if err != nil {
+			if err := project.CheckWorkspaceAddition(proposal); err != nil {
 				return err
 			}
 			content, err := proposal.Encode()
@@ -225,7 +264,7 @@ func workspaceCommand() *cobra.Command {
 				fmt.Fprintf(out, "Warning: %s\n", warning)
 			}
 			if !write {
-				fmt.Fprintf(out, "Proposed %s:\n\n%s\nNothing written. Review the members, then rerun with --write to save it.\n", project.WorkspacePath(dir), content)
+				fmt.Fprintf(out, "Proposed %s:\n\n%s\nNothing written. Review the members, then rerun with --write to save it.\n", proposal.ManifestPath(), content)
 				return nil
 			}
 			path, err := project.WriteWorkspace(proposal)
@@ -240,6 +279,7 @@ func workspaceCommand() *cobra.Command {
 			return nil
 		},
 	}
+	initialize.Flags().StringArrayVar(&members, "member", nil, "member repository path for a named group (repeatable)")
 	initialize.Flags().StringVar(&name, "name", "", "workspace name (default: the folder name)")
 	initialize.Flags().StringVar(&mode, "mode", project.ModeUnified, "workspace mode: unified or federated")
 	initialize.Flags().BoolVar(&write, "write", false, "save the proposed manifest")
@@ -254,6 +294,13 @@ func workspaceCommand() *cobra.Command {
 			dir, err := workspaceRoot(cmd)
 			if err != nil {
 				return err
+			}
+			w, err := selectedWorkspace(dir, key)
+			if err != nil {
+				return err
+			}
+			if w != nil && w.Key != "" {
+				return fmt.Errorf("named groups keep independent member stores; topology changes require a single workspace.toml")
 			}
 			format, err := outputFormat(changeOutput)
 			if err != nil {
@@ -317,20 +364,33 @@ func workspaceCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			workspace, err := project.LoadWorkspace(dir)
+			workspace, err := selectedWorkspace(dir, key)
 			if err != nil {
 				return err
 			}
 			if workspace == nil {
 				return fmt.Errorf("%s has no workspace manifest", dir)
 			}
+			if strings.TrimSpace(editorPath) == "" {
+				basename := filepath.Base(workspace.Root)
+				if workspace.Key != "" {
+					basename = workspace.Key
+				}
+				editorPath = filepath.Join(workspace.Root, basename+".code-workspace")
+			} else if !filepath.IsAbs(editorPath) {
+				editorPath = filepath.Join(workspace.Root, editorPath)
+			}
 			folders := make([]struct {
 				Path string `json:"path"`
 			}, 0, len(workspace.Members))
 			for _, member := range workspace.Members {
+				memberPath, err := filepath.Rel(filepath.Dir(editorPath), workspace.MemberRoot(member))
+				if err != nil {
+					memberPath = workspace.MemberRoot(member)
+				} // Different Windows volumes.
 				folders = append(folders, struct {
 					Path string `json:"path"`
-				}{Path: filepath.ToSlash(member.Path)})
+				}{Path: filepath.ToSlash(memberPath)})
 			}
 			content, err := json.MarshalIndent(struct {
 				Folders  any            `json:"folders"`
@@ -343,11 +403,6 @@ func workspaceCommand() *cobra.Command {
 			if !editorWrite {
 				_, err = cmd.OutOrStdout().Write(content)
 				return err
-			}
-			if strings.TrimSpace(editorPath) == "" {
-				editorPath = filepath.Join(dir, filepath.Base(dir)+".code-workspace")
-			} else if !filepath.IsAbs(editorPath) {
-				editorPath = filepath.Join(dir, editorPath)
 			}
 			file, err := os.OpenFile(editorPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if err != nil {
@@ -371,10 +426,10 @@ func workspaceCommand() *cobra.Command {
 		},
 	}
 	editor.Flags().BoolVar(&editorWrite, "write", false, "write a new .code-workspace file instead of printing it")
-	editor.Flags().StringVar(&editorPath, "path", "", "output path (default: WORKSPACE/WORKSPACE.code-workspace)")
+	editor.Flags().StringVar(&editorPath, "path", "", "output path (defaults to KEY.code-workspace for a named group)")
 	editor.Flags().StringVar(&editorOutput, "output", "text", "text or json for the write receipt")
 
-	parent.AddCommand(show, route, initialize, change, editor)
+	parent.AddCommand(list, show, route, initialize, change, editor)
 	return parent
 }
 
@@ -389,6 +444,28 @@ func routeLine(route project.RegistryEntry) string {
 		line += "  (checkout missing at " + route.Root + ")"
 	}
 	return line
+}
+
+// Workspace inspection can start at the container or inside a member checkout.
+func selectedWorkspace(dir, key string) (*project.Workspace, error) {
+	groups, err := project.Workspaces(dir)
+	if err != nil {
+		return nil, err
+	}
+	if len(groups) > 0 {
+		return groups.Select(key)
+	}
+	checkout, err := project.ResolveForHook(dir)
+	if err != nil {
+		return nil, err
+	}
+	if checkout.Workspace == "" {
+		return groups.Select(key)
+	}
+	if key == "" {
+		key = checkout.WorkspaceKey
+	}
+	return project.SelectWorkspace(checkout.Workspace, key)
 }
 
 func workspaceRoot(cmd *cobra.Command) (string, error) {

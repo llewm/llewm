@@ -38,6 +38,7 @@ type Workspace struct {
 	Members       []Member `toml:"members" json:"members"`
 	// Root is the workspace folder; it is derived from the manifest location.
 	Root string `toml:"-" json:"root"`
+	Key  string `toml:"-" json:"key,omitempty"`
 }
 
 // Member is one repository in a workspace, relative to the workspace folder.
@@ -66,7 +67,10 @@ func LoadWorkspaceWithDigest(root string) (*Workspace, string, error) {
 		return nil, "", err
 	}
 
-	path := WorkspacePath(root)
+	return readWorkspace(root, WorkspacePath(root), "")
+}
+
+func readWorkspace(root, path, key string) (*Workspace, string, error) {
 	content, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, "", nil
@@ -82,7 +86,7 @@ func LoadWorkspaceWithDigest(root string) (*Workspace, string, error) {
 	if undecoded := metadata.Undecoded(); len(undecoded) > 0 {
 		return nil, "", fmt.Errorf("%s: unknown key %s", path, undecoded[0])
 	}
-	workspace.Root = root
+	workspace.Root, workspace.Key = root, key
 	if err := workspace.Validate(); err != nil {
 		return nil, "", fmt.Errorf("%s: %w", path, err)
 	}
@@ -142,19 +146,16 @@ func (w Workspace) MemberRoot(member Member) string {
 	return filepath.Join(w.Root, filepath.FromSlash(member.Path))
 }
 
-// findWorkspace returns the nearest manifest at or above start.
-func findWorkspace(start string) (*Workspace, error) {
-	current := start
-	for {
-		workspace, err := LoadWorkspace(current)
-		if err != nil || workspace != nil {
-			return workspace, err
+// findWorkspaces returns the nearest manifest collection at or above start.
+func findWorkspaces(start string) (WorkspaceSet, error) {
+	for current := start; ; current = filepath.Dir(current) {
+		groups, err := Workspaces(current)
+		if err != nil || len(groups) > 0 {
+			return groups, err
 		}
-		parent := filepath.Dir(current)
-		if parent == current {
+		if filepath.Dir(current) == current {
 			return nil, nil
 		}
-		current = parent
 	}
 }
 
@@ -174,12 +175,13 @@ func resolve(start string, hook bool) (Checkout, error) {
 	if err != nil {
 		return Checkout{}, err
 	}
-	workspace, err := findWorkspace(abs)
+	groups, err := findWorkspaces(abs)
 	if err != nil {
 		return Checkout{}, err
 	}
 	gitRoot, gitErr := FindRoot(abs)
-	if workspace != nil && (gitErr != nil || within(workspace.Root, gitRoot)) {
+	if len(groups) > 0 && (gitErr != nil || groups[0].Root == abs && groups[0].Key != "" || within(groups[0].Root, gitRoot)) {
+		workspace := groups[0]
 		// start is in the workspace folder but not inside any member checkout.
 		if workspace.Mode != ModeUnified {
 			if hook {
@@ -208,16 +210,17 @@ func resolve(start string, hook bool) (Checkout, error) {
 	}
 	if checkout.Root != checkout.Path {
 		// A worktree or submodule may live outside the folder that lists its owner.
-		if workspace, err = findWorkspace(checkout.Root); err != nil {
+		if groups, err = findWorkspaces(checkout.Root); err != nil {
 			return Checkout{}, err
 		}
 	}
-	if workspace != nil {
+	for _, workspace := range groups {
 		if member, ok := workspace.MemberAt(checkout.Root); ok {
-			checkout.Workspace, checkout.Member = workspace.Root, member.Path
+			checkout.Workspace, checkout.Member, checkout.WorkspaceKey = workspace.Root, member.Path, workspace.Key
 			if workspace.Mode == ModeUnified {
 				checkout.Root = workspace.Root
 			}
+			break
 		}
 	}
 	return checkout, nil
@@ -286,9 +289,40 @@ func WriteWorkspace(w Workspace) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path := WorkspacePath(w.Root)
+	path := w.ManifestPath()
+	if err := os.MkdirAll(filepath.Join(w.Root, StateDirName), 0o700); err != nil {
+		return "", err
+	}
+	// Serialize cross-manifest membership checks and publication by concurrent init commands.
+	lock := filepath.Join(w.Root, StateDirName, ".workspace-init.lock")
+	if err := os.Mkdir(lock, 0o700); err != nil {
+		return "", fmt.Errorf("acquire workspace init lock: %w", err)
+	}
+	defer os.Remove(lock)
+	if err := CheckWorkspaceAddition(w); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", err
+	}
+	if w.Key != "" {
+		// Readers must see either no named manifest or the complete TOML.
+		staged, err := os.CreateTemp(filepath.Dir(path), ".workspace-*")
+		if err != nil {
+			return "", err
+		}
+		defer os.Remove(staged.Name())
+		if _, err := staged.Write(content); err != nil {
+			staged.Close()
+			return "", err
+		}
+		if err := staged.Close(); err != nil {
+			return "", err
+		}
+		if err := os.Link(staged.Name(), path); err != nil {
+			return "", err
+		}
+		return path, nil
 	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {

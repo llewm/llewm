@@ -552,12 +552,12 @@ func randomID(prefix string) (string, error) {
 }
 
 func samePath(a, b string) bool {
-	left, err := filepath.EvalSymlinks(a)
+	left, err := os.Stat(a)
 	if err != nil {
 		return false
 	}
-	right, err := filepath.EvalSymlinks(b)
-	return err == nil && left == right
+	right, err := os.Stat(b)
+	return err == nil && os.SameFile(left, right)
 }
 
 func exists(path string) bool {

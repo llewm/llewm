@@ -123,6 +123,10 @@ func open(ctx context.Context, checkout project.Checkout, readOnly bool) (*App, 
 			return nil, err
 		}
 	}
+	workspace, err := checkout.LoadWorkspace()
+	if err != nil {
+		return nil, err
+	}
 	cfg, err := config.Load(root)
 	if err != nil {
 		return nil, err
@@ -161,15 +165,6 @@ func open(ctx context.Context, checkout project.Checkout, readOnly bool) (*App, 
 		return nil, err
 	}
 	projectID := identity.ProjectID
-	workspaceRoot := root
-	if checkout.Workspace != "" {
-		workspaceRoot = checkout.Workspace
-	}
-	workspace, err := project.LoadWorkspace(workspaceRoot)
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
 	if workspace != nil && workspace.Mode == project.ModeUnified && !readOnly {
 		if err := resolver.SyncMembers(ctx, projectID, *workspace); err != nil {
 			db.Close()

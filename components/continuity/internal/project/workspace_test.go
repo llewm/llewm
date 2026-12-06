@@ -186,3 +186,36 @@ func TestRequireRepository(t *testing.T) {
 		t.Fatalf("plain folder should be left to Git: %v", err)
 	}
 }
+
+func TestNamedWorkspaceRevalidatesEditedMembership(t *testing.T) {
+	root := t.TempDir()
+	first := Workspace{Root: root, Key: "one", Name: "Group one", SchemaVersion: 1, Mode: ModeFederated, Members: []Member{{Path: "a"}, {Path: "b"}}}
+	if _, err := WriteWorkspace(first); err != nil {
+		t.Fatal(err)
+	}
+	second := first
+	second.Key = "two"
+	second.Members = []Member{{Path: "c"}}
+	path, err := WriteWorkspace(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ mode, path, want string }{
+		{ModeFederated, "a", "overlaps"},
+		{ModeFederated, "a/nested", "overlaps"},
+		{ModeUnified, "c", "federated"},
+	} {
+		second.Mode = tc.mode
+		second.Members = []Member{{Path: tc.path}}
+		data, err := second.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Workspaces(root); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%+v: %v", tc, err)
+		}
+	}
+}

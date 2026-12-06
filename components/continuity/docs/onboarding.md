@@ -133,6 +133,7 @@ proposal discovers only immediate, non-hidden child Git checkouts, not recursive
 or arbitrary editor-workspace folders. Explicit manifest members must be distinct
 relative paths inside the containing folder and may not nest. For unrelated paths
 outside a common supported workspace, configure each repository separately.
+For disjoint groups under one parent, use [named federated manifests](../../../docs/multi-repo-and-sync.md#two-vs-code-workspaces-in-one-directory) and generate a VS Code file for each group.
 
 With unified mode, run `llewm init` at the workspace root; with federated mode,
 initialize each selected member separately. Run project commands inside the member

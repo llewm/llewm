@@ -151,6 +151,43 @@ member containing the working directory; at the workspace root, select it with
 `--repo MEMBER` (MCP uses `repo`). Narrative commit anchors retain the member in
 `region_locator`, and roadmap sync watermarks retain each member's head.
 
+### Two VS Code workspaces in one directory
+
+From the common parent of six repositories, create two named federated groups.
+Omit `--write` from an init command to preview its manifest.
+
+```sh
+llewm workspace init --workspace frontend --member web --member ui --member docs --write
+llewm workspace init --workspace backend --member api --member jobs --member db --write
+llewm workspace list
+llewm workspace editor --workspace frontend --write
+llewm workspace editor --workspace backend --write
+```
+
+Open `frontend.code-workspace` or `backend.code-workspace` in VS Code. The
+corresponding Llewm manifests live at `.llewm/workspaces/frontend.toml` and
+`.llewm/workspaces/backend.toml`. Member paths in both are relative to the
+common parent. The filename supplies the selector. The TOML name is the display
+name. Each member keeps its own project identity, database, and history.
+
+Run `llewm init` inside each new member. Inside an existing member, the CLI,
+hooks, and MCP infer the group from the checkout. Bind a client that starts at
+the common parent to a member with `--project-root PATH_TO_MEMBER`. From the
+parent, use `llewm workspace show --workspace frontend` or
+`llewm workspace route --workspace frontend web`. Unlisted checkouts stay
+independent. A checkout may belong to one named group under that parent.
+
+Use named manifests or the original `.llewm/workspace.toml` layout at a given
+parent. Existing single-manifest setups need no changes. To give an existing
+federated manifest a key, move it into `.llewm/workspaces/KEY.toml` while
+clients are stopped, then reopen its members. Keep unified workspaces in the
+original layout. Older clients ignore the named manifests and can clear group
+metadata on their next registry update. Upgrade clients before enabling groups
+and reopen a member with the newer CLI to refresh its route. There is no
+project database or registry schema migration for this feature. If an interrupted
+init leaves an empty `.llewm/.workspace-init.lock` directory, confirm all init
+commands have exited, remove the empty lock directory, and retry.
+
 ## Sync tiers
 
 Independent projects can also use a machine-local

@@ -29,8 +29,9 @@ type Checkout struct {
 	Kind string `json:"kind"`
 	// Workspace is the unified workspace folder that claims this checkout, and
 	// Member its manifest path; both are empty outside a workspace.
-	Workspace string `json:"workspace,omitempty"`
-	Member    string `json:"member,omitempty"`
+	Workspace    string `json:"workspace,omitempty"`
+	Member       string `json:"member,omitempty"`
+	WorkspaceKey string `json:"workspace_key,omitempty"`
 }
 
 // ResolveCheckout finds the Git working tree containing start and the project root
