@@ -435,3 +435,5 @@ bootstraps cover verification labels and the restored handoff fields.
 After installing an updated binary, restart clients so their MCP processes reload
 its input schema. Updated live client round-trips and productive continuation are
 separate checks from these automated tests.
+
+MCP API 144 accepts optional `verify_readback: true` on a checkpoint save. The server compiles the task bootstrap and confirms the saved ID in `readback_verified`. A readback notice accompanies a saved ID when confirmation fails. Inspect the current tip before another write. SessionStart references long native instruction sections from AGENTS.md for Codex and CLAUDE.md for Claude. A full MCP bootstrap retains their text.

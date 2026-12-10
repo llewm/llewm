@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/llewm/llewm/components/continuity/internal/buildinfo"
+	"github.com/llewm/llewm/components/continuity/internal/clientperm"
 	"github.com/llewm/llewm/components/continuity/internal/pluginidentity"
 	"github.com/llewm/llewm/components/continuity/internal/redact"
 )
@@ -74,6 +75,9 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 }
 
 type Receipt struct {
+	ProjectConfig    string   `json:"project_config,omitempty"`
+	ConfigBackups    []string `json:"config_backups,omitempty"`
+	projectPlan      clientperm.CodexPlan
 	ProjectPlugin    string                  `json:"project_plugin,omitempty"`
 	MarketplaceOwner string                  `json:"marketplace_owner,omitempty"`
 	InstalledState   string                  `json:"installed_state"`
@@ -109,11 +113,13 @@ type Installation struct {
 }
 
 type Service struct {
-	ProjectPath string
-	Client      string
-	Root        string
-	Package     Package
-	Run         Runner
+	Scope          string
+	ProjectEnabled bool
+	ProjectPath    string
+	Client         string
+	Root           string
+	Package        Package
+	Run            Runner
 }
 
 type marketplace struct {
@@ -202,15 +208,67 @@ func (s Service) installed(ctx context.Context) (*installedPlugin, error) {
 }
 
 func (s Service) installTarget(items []installedPlugin) (*installedPlugin, error) {
-	for _, item := range items {
-		if s.Client == "claude-code" && item.Scope != "user" {
-			return nil, fmt.Errorf("Llewm already has a %s-scope Claude installation; review it before user-scope setup", item.Scope)
+	scope := s.Scope
+	if scope == "" {
+		scope = "user"
+	}
+	if s.Client == "codex" && scope != "auto" && scope != "user" && scope != "project" {
+		return nil, fmt.Errorf("use project or user scope for Codex")
+	}
+	var target *installedPlugin
+	for i := range items {
+		item := &items[i]
+		if s.Client == "claude-code" {
+			if item.Scope != "user" {
+				if item.Scope != "local" && item.Scope != "project" || item.ProjectPath == "" {
+					return nil, fmt.Errorf("cannot resolve Claude installation scope %q at %q", item.Scope, item.ProjectPath)
+				}
+				if !sameProject(item.ProjectPath, s.ProjectPath) {
+					continue
+				}
+			}
+			if scope == "auto" && item.Scope == "user" && !item.Enabled {
+				continue
+			}
+			if scope != "auto" && scope != item.Scope {
+				continue
+			}
 		}
+		if target != nil {
+			if s.Client == "claude-code" && scope == "auto" && item.Scope != target.Scope {
+				if scopePriority(item.Scope) > scopePriority(target.Scope) {
+					target = item
+				}
+				continue
+			}
+			return nil, fmt.Errorf("multiple applicable registrations at scope %q; review the native inventory", item.Scope)
+		}
+		target = item
 	}
-	if len(items) == 0 {
-		return nil, nil
+	return target, nil
+}
+
+func scopePriority(scope string) int {
+	switch scope {
+	case "local":
+		return 3
+	case "project":
+		return 2
+	default:
+		return 1
 	}
-	return &items[0], nil
+}
+
+func sameProject(left, right string) bool {
+	if left == "" || right == "" {
+		return false
+	}
+	if filepath.Clean(left) == filepath.Clean(right) {
+		return true
+	}
+	a, ae := os.Stat(left)
+	b, be := os.Stat(right)
+	return ae == nil && be == nil && os.SameFile(a, b)
 }
 
 // projectPlugin evaluates the native inventory in the target checkout's context.
@@ -219,7 +277,9 @@ func (s Service) projectPlugin(items []installedPlugin) string {
 		return "unknown"
 	}
 	state := "unavailable"
+	priority := 0
 	for _, item := range items {
+		rank := 1
 		if s.Client == "claude-code" && item.Scope != "user" {
 			if item.Scope != "project" && item.Scope != "local" || item.ProjectPath == "" {
 				if state == "unavailable" {
@@ -227,18 +287,19 @@ func (s Service) projectPlugin(items []installedPlugin) string {
 				}
 				continue
 			}
-			if filepath.Clean(item.ProjectPath) != filepath.Clean(s.ProjectPath) {
-				left, le := os.Stat(item.ProjectPath)
-				right, re := os.Stat(s.ProjectPath)
-				if le != nil || re != nil || !os.SameFile(left, right) {
-					continue
-				}
+			if !sameProject(item.ProjectPath, s.ProjectPath) {
+				continue
 			}
+			rank = scopePriority(item.Scope)
 		}
-		if item.Enabled {
-			return "enabled"
+		if rank < priority {
+			continue
 		}
+		priority = rank
 		state = "disabled"
+		if item.Enabled {
+			state = "enabled"
+		}
 	}
 	return state
 }
@@ -287,8 +348,23 @@ func (s Service) observation(markets []marketplace, items []installedPlugin, inv
 			return r, err
 		}
 	}
+	codexUserEnabled := false
+	if s.Client == "codex" && len(items) > 0 {
+		homes, err := clientperm.DefaultHomes()
+		if err != nil {
+			return r, err
+		}
+		codexUserEnabled, err = clientperm.PluginEnabled(filepath.Join(homes.CodexHome, "config.toml"))
+		if err != nil {
+			return r, err
+		}
+	}
 	for _, item := range items {
-		refresh := []string{"plugin", "add", Selector, "--json"}
+		var refresh []string
+		if codexUserEnabled {
+			refresh = []string{"plugin", "add", Selector, "--json"}
+			item.Scope = "user"
+		}
 		if s.Client == "claude-code" {
 			refresh = []string{"plugin", "update", Selector, "--scope", item.Scope, "--json"}
 		}
@@ -340,7 +416,7 @@ func (s Service) cacheAgainst(item *installedPlugin, expected map[string][]byte)
 }
 
 func (s Service) Inspect(ctx context.Context) (Receipt, error) {
-	r := Receipt{InstalledState: "unknown", Installations: []Installation{}, PluginCache: pluginidentity.Snapshot{Status: "unknown", Reason: "plugin installation has not been observed"}, Client: s.Client, Scope: "user", PluginVersion: s.Package.Version, BundleSHA256: s.Package.Digest, Directory: s.Root, State: "preview", Permissions: "needs_review", HookTrust: "needs_client_review", RestartRequired: true, Steps: [][]string{}, Next: []string{"Run llewm init separately in each Git project.", "Review permissions with llewm client permissions --client " + s.Client + " --write --scope user (or install --permissions after init).", "Review hooks in the client; restart the client/parent IDE and start a fresh session.", "Compare MCP continuity_info with llewm version and verify bootstrap/checkpoint recovery in the fresh client."}}
+	r := Receipt{InstalledState: "unknown", Installations: []Installation{}, PluginCache: pluginidentity.Snapshot{Status: "unknown", Reason: "plugin installation has not been observed"}, Client: s.Client, Scope: s.Scope, PluginVersion: s.Package.Version, BundleSHA256: s.Package.Digest, Directory: s.Root, State: "preview", Permissions: "needs_review", HookTrust: "needs_client_review", RestartRequired: true, Steps: [][]string{}, Next: []string{"Run llewm init separately in each Git project.", "Review permissions with llewm client permissions --client " + s.Client + " --write --scope user (or install --permissions after init).", "Review hooks in the client; restart the client/parent IDE and start a fresh session.", "Compare MCP continuity_info with llewm version and verify bootstrap/checkpoint recovery in the fresh client."}}
 	r.Executable = buildinfo.Current()
 	if s.Client != "codex" && s.Client != "claude-code" {
 		return r, fmt.Errorf("client must be codex or claude-code")
@@ -430,9 +506,46 @@ func (s Service) Inspect(ctx context.Context) (Receipt, error) {
 		r.Next = []string{"Preserve the observed scopes; update each existing scope with its refresh_argv. Review any ownership or scope transition explicitly."}
 		return r, err
 	}
+	r.Scope = s.Scope
+	if r.Scope == "" {
+		r.Scope = "user"
+	}
+	if r.Scope == "auto" {
+		switch {
+		case item != nil && s.Client == "claude-code":
+			r.Scope = item.Scope
+		case s.Client == "claude-code":
+			r.Scope = "local"
+		default:
+			r.Scope = "project"
+			if item != nil && len(r.Installations) == 1 && r.Installations[0].Scope == "user" {
+				r.Scope = "user"
+			}
+		}
+	}
+	if (r.Scope == "local" || r.Scope == "project") && !s.ProjectEnabled {
+		r.Steps = [][]string{}
+		return r, fmt.Errorf("%s activation requires an initialized project with full Continuity enabled", r.Scope)
+	}
+	r.Next[1] = "Review permissions with llewm client permissions --client " + s.Client + " --write --scope " + r.Scope + " (or install --permissions)."
 	r.PluginInstalled = item != nil
 	if item != nil {
 		r.PluginCache = s.cache(item)
+	} else {
+		r.PluginCache = pluginidentity.Snapshot{Status: "unknown", Reason: "no registration at the selected scope"}
+	}
+	if s.Client == "codex" && r.Scope == "project" {
+		dir := filepath.Join(s.ProjectPath, ".codex")
+		if err := noSymlinks(dir); err != nil {
+			return r, err
+		}
+		r.ProjectConfig = filepath.Join(dir, "config.toml")
+		r.projectPlan, err = clientperm.ProjectPluginPlan(r.ProjectConfig)
+		if err != nil {
+			return r, err
+		}
+		r.Next = []string{"Enable llewm@llewm in the target project's " + r.ProjectConfig + "; Codex loads project configuration in trusted repositories.", "Start Codex in this checkout so its marketplace refresh can populate the plugin cache. Verify with llewm doctor --client codex and a fresh bootstrap.", "Optional Codex permission setup is user-wide and requires separate terminal review."}
+		return r, nil
 	}
 	if item == nil || item.Version != s.Package.Version || r.PluginCache.Status != "current" || (s.Client == "codex" && !item.Enabled) {
 		operation := install
@@ -441,14 +554,14 @@ func (s Service) Inspect(ctx context.Context) (Receipt, error) {
 		}
 		args := []string{"plugin", operation, Selector, "--json"}
 		if s.Client == "claude-code" {
-			args = append(args, "--scope", "user")
+			args = append(args, "--scope", r.Scope)
 		}
 		r.Steps = append(r.Steps, args)
 	}
 	// Install enables a new plugin; enable on an already-enabled Claude plugin
 	// fails. Updating an existing plugin preserves its enablement.
 	if s.Client == "claude-code" && item != nil && !item.Enabled {
-		r.Steps = append(r.Steps, []string{"plugin", "enable", Selector, "--scope", "user", "--json"})
+		r.Steps = append(r.Steps, []string{"plugin", "enable", Selector, "--scope", r.Scope, "--json"})
 	}
 	return r, nil
 }
@@ -493,8 +606,21 @@ func (s Service) Apply(ctx context.Context) (Receipt, error) {
 		}
 		r.CompletedSteps++
 	}
+	if r.ProjectConfig != "" {
+		r.ConfigBackups, err = r.projectPlan.Apply()
+		if err != nil {
+			r.State = "partial"
+			r.Problem = err.Error()
+			return r, err
+		}
+	}
+	s.Scope = r.Scope
 	item, err := s.installed(ctx)
 	r.PluginInstalled = item != nil && item.Version == s.Package.Version && item.Enabled
+	if err == nil && r.ProjectConfig != "" && !r.PluginInstalled {
+		r.State = "configured"
+		return r, nil
+	}
 	if err != nil || !r.PluginInstalled {
 		if err == nil {
 			err = fmt.Errorf("client did not report the expected enabled plugin version")
@@ -520,6 +646,9 @@ func WriteText(out io.Writer, r Receipt) {
 	fmt.Fprintf(out, "Project plugin: %s\nPlugin cache: %s (%s)\n", r.ProjectPlugin, r.PluginCache.Status, r.PluginCache.Root)
 	if r.Backup != "" {
 		fmt.Fprintln(out, "Previous package retained:", r.Backup)
+	}
+	for _, backup := range r.ConfigBackups {
+		fmt.Fprintln(out, "Configuration backup:", backup)
 	}
 	if r.Problem != "" {
 		fmt.Fprintln(out, "Problem:", r.Problem)

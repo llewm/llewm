@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,6 +13,10 @@ import (
 
 func TestMCPBootstrapSkipsThePacketTheSessionStartHookDelivered(t *testing.T) {
 	root := testProject(t)
+	guidance := strings.Repeat("Follow the release verification procedure. ", 22)
+	if err := os.WriteFile(filepath.Join(root, "CLAUDE.md"), []byte("# Release checks\n\n"+guidance+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	runCLI(t, "", "init")
 	runCLI(t, "", "checkpoint", "create", "--task", "Dedup task", "--task-id", "dedup", "--next", "Continue")
 	ctx, cancel := context.WithTimeout(context.Background(), mcpIntegrationTimeout)
@@ -45,12 +50,15 @@ func TestMCPBootstrapSkipsThePacketTheSessionStartHookDelivered(t *testing.T) {
 	if markdown, unchanged, _ := bootstrap(map[string]any{}); unchanged || !strings.Contains(markdown, "Dedup task") {
 		t.Fatalf("bootstrap without a delivery: unchanged=%v\n%s", unchanged, markdown)
 	}
-	runCLI(t, `{"session_id":"s1","hook_event_name":"SessionStart","source":"startup"}`, "hook", "claude-code")
+	hook := runCLI(t, `{"session_id":"s1","hook_event_name":"SessionStart","source":"startup"}`, "hook", "claude-code")
+	if strings.Contains(hook, "Follow the release verification procedure.") || !strings.Contains(hook, "CLAUDE.md") {
+		t.Fatal(hook)
+	}
 	markdown, unchanged, size := bootstrap(map[string]any{})
 	if !unchanged || size > 1024 || !strings.Contains(markdown, "Unchanged since this session's SessionStart bootstrap") {
 		t.Fatalf("repeat bootstrap: unchanged=%v size=%d\n%s", unchanged, size, markdown)
 	}
-	if markdown, unchanged, _ := bootstrap(map[string]any{"full": true}); unchanged || !strings.Contains(markdown, "Dedup task") {
+	if markdown, unchanged, _ := bootstrap(map[string]any{"full": true}); unchanged || !strings.Contains(markdown, "Follow the release verification procedure.") || !strings.Contains(markdown, "Dedup task") {
 		t.Fatalf("full bootstrap: unchanged=%v\n%s", unchanged, markdown)
 	}
 	if markdown, unchanged, _ := bootstrap(map[string]any{"task_id": "dedup"}); unchanged || !strings.Contains(markdown, "Dedup task") {

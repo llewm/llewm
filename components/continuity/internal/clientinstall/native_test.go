@@ -31,12 +31,12 @@ func TestNativeClaudeUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := Service{Client: "claude-code", Root: filepath.Join(base, "marketplace"), Package: old, Run: NativeRunner(executable)}
+	s := Service{Scope: "auto", ProjectPath: base, ProjectEnabled: true, Client: "claude-code", Root: filepath.Join(base, "marketplace"), Package: old, Run: NativeRunner(executable)}
 	first, err := s.Apply(context.Background())
 	if err != nil {
 		t.Fatalf("first install: %#v %v", first, err)
 	}
-	if _, err := s.Run(context.Background(), "plugin", "disable", Selector, "--scope", "user", "--json"); err != nil {
+	if _, err := s.Run(context.Background(), "plugin", "disable", Selector, "--scope", "local", "--json"); err != nil {
 		t.Fatal(err)
 	}
 	s.Package, err = Bundled()
@@ -50,7 +50,7 @@ func TestNativeClaudeUpgrade(t *testing.T) {
 	if updated.PluginCache.Status != "current" || updated.PluginVersion == first.PluginVersion || updated.Backup == "" {
 		t.Fatal(updated)
 	}
-	if _, err := s.Run(context.Background(), "plugin", "disable", Selector, "--scope", "user", "--json"); err != nil {
+	if _, err := s.Run(context.Background(), "plugin", "disable", Selector, "--scope", "local", "--json"); err != nil {
 		t.Fatal(err)
 	}
 	enabled, err := s.Apply(context.Background())

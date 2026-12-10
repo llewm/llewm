@@ -60,7 +60,11 @@ func clientCommand() *cobra.Command {
 					if err != nil {
 						return err
 					}
-					path, err := clientperm.SettingsPath(scope, home, application.Root)
+					checkout, err := currentCheckout(cmd)
+					if err != nil {
+						return err
+					}
+					path, err := clientperm.SettingsPath(scope, home, checkout.Path)
 					if err != nil {
 						return err
 					}

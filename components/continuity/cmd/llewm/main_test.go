@@ -554,6 +554,14 @@ func TestCheckpointSkillsRequireToolDiscoveryAndControlledFallback(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
+		if !strings.Contains(string(body), "references/recovery.md") {
+			t.Fatalf("%s lacks recovery instructions", path)
+		}
+		recovery, err := os.ReadFile(filepath.Join(filepath.Dir(path), "references", "recovery.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body = append(body, recovery...)
 		for _, required := range []string{
 			"inspect the client's complete or\nlazy-loaded tool catalog",
 			"only when the user explicitly\nauthorizes it",
@@ -1606,7 +1614,8 @@ func TestMCPStdio(t *testing.T) {
 		t.Fatalf("complete the completion task: %v %#v", err, completionDone)
 	}
 	terminalArgs := map[string]any{
-		"task_id": "mcp-smoke", "predecessor_checkpoint_id": taskTip(t, "mcp-smoke"), "session_id": "mcp-session", "task": "MCP smoke task", "status": "completed",
+		"verify_readback": true,
+		"task_id":         "mcp-smoke", "predecessor_checkpoint_id": taskTip(t, "mcp-smoke"), "session_id": "mcp-session", "task": "MCP smoke task", "status": "completed",
 		"summary": "MCP smoke complete", "next_action": "Task complete; await the next objective.",
 		"action_updates": []map[string]any{{"id": smokeActionID, "status": "completed", "reason": "verified by stdio test"}},
 	}
@@ -1627,7 +1636,7 @@ func TestMCPStdio(t *testing.T) {
 		t.Fatalf("terminal checkpoint save: %v %#v", err, terminalResult)
 	}
 	terminalBody, _ := json.Marshal(terminalResult.StructuredContent)
-	if !strings.Contains(string(terminalBody), `"action_created":false`) || !strings.Contains(string(terminalBody), `"status":"completed"`) {
+	if !strings.Contains(string(terminalBody), `"readback_verified":true`) || !strings.Contains(string(terminalBody), `"action_created":false`) || !strings.Contains(string(terminalBody), `"status":"completed"`) {
 		t.Fatalf("terminal checkpoint did not reconcile atomically: %s", terminalBody)
 	}
 	actionsResult, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "continuity_checkpoint_actions", Arguments: map[string]any{"task_id": "mcp-smoke"}})

@@ -17,13 +17,30 @@ Install the [Llewm executable](installation.md) on PATH. For requested project
 setup, first [select the topology](onboarding.md#choose-the-project-topology),
 then run these commands from the resolved project/unified workspace root, or each
 selected federated member. `init` initializes project state;
-`install` installs the bundled matching plugin at **user scope** for one client.
+`install` installs the bundled matching plugin for the selected client and checkout.
 Run installation yourself at a terminal.
 
 For explicitly requested plugin registration before a project exists, preview
-`llewm install --client CLIENT --dry-run`, then run `llewm install --client CLIENT`
+`llewm install --client CLIENT --scope user --dry-run`, then run `llewm install --client CLIENT --scope user`
 without `init` or `--permissions`. Defer project permissions, bootstrap and recovery
 verification until project setup. Executable-only installation needs no plugin.
+
+New Claude activations default to personal `local` scope. Use `--scope project`
+for a shared project setting. New Codex activations use the checkout's
+`.codex/config.toml` in a trusted project. The installer stages the matching
+package and registers its marketplace once. Codex refreshes the cache on client
+startup. A `configured` receipt means cache verification is still pending.
+Codex permission rules requested with `--permissions` are user-wide and have
+their own interactive review. Audit-only collection needs only the executable.
+
+Existing user-wide installations keep their scope on update. To migrate, inventory
+the adopting checkouts, configure each with explicit local (Claude) or project
+(Codex) scope, and verify each checkout before disabling user-wide activation.
+For Codex, set the user config's `[plugins."llewm@llewm"]` entry to
+`enabled = false` while leaving each trusted project's entry enabled. For
+Claude, disable the user-scope plugin in the native manager. Verify an unrelated
+checkout as well. Restore the previous user setting to recover the former scope.
+The installer never changes an existing user setting as part of project activation.
 
 ## Codex
 
@@ -74,8 +91,8 @@ marketplace catalogs. Every changed input gets a new cache identity. Identical
 repeat runs avoid plugin-manager writes. Installer-owned prior packages are
 retained as backups; project stores and private memory are outside the package.
 
-The installer uses Claude's `plugin update --scope user` for an existing stale
-plugin and `plugin enable` only when disabled. Codex refreshes through `plugin add`.
+The installer uses Claude's `plugin update` at the selected scope for an existing stale
+plugin and `plugin enable` only when disabled. User-wide Codex installs refresh through `plugin add`.
 Before reporting installation success, it compares cached files with the bundled
 payload; Claude's direct-load folder is checked too. A matching registered version
 alone is insufficient. A cache that remains stale after the native update produces

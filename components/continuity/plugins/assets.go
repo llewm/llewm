@@ -11,7 +11,7 @@ import (
 // Assets intentionally lists the distributed file types, including hidden
 // manifests. Local files beside a plugin are never swept into the executable.
 //
-//go:embed LICENSE llewm/.codex-plugin/plugin.json llewm/.mcp.json llewm/hooks/hooks.json llewm/skills/*/SKILL.md claude-code/.claude-plugin/plugin.json claude-code/.mcp.json claude-code/hooks/hooks.json claude-code/skills/*/SKILL.md
+//go:embed LICENSE llewm/.codex-plugin/plugin.json llewm/.mcp.json llewm/hooks/hooks.json llewm/skills/*/SKILL.md llewm/skills/*/references/*.md claude-code/.claude-plugin/plugin.json claude-code/.mcp.json claude-code/hooks/hooks.json claude-code/skills/*/SKILL.md claude-code/skills/*/references/*.md
 var Assets embed.FS
 
 // ReleaseVersion is set by the preview packager. Source builds preserve their

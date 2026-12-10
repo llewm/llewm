@@ -244,7 +244,7 @@ explicit choice. Neither path requires maintaining duplicate operational plans.
    Plugin installation, hook trust, tool approvals, and filesystem/network
    sandbox permissions are separate. Preview generated permission rules; apply
    them yourself at a terminal as described in [client permissions](installation.md#client-permissions).
-   Check that the preview reports the plugin enabled for this checkout. A local
+   For a new project-scoped Codex configuration, start a fresh trusted client to populate its cache. Check that the subsequent preview reports the plugin enabled for this checkout. A local
    registration in another project cannot complete this step.
 5. **Verify the running client.** Restart the parent IDE and client when required.
    Compare MCP `continuity_info` with the installed version. A successful shell

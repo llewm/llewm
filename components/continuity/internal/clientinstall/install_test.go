@@ -415,6 +415,7 @@ func TestProjectPluginRequiresEnabledRegistrationForCheckout(t *testing.T) {
 		want  string
 	}{
 		{[]installedPlugin{foreign}, "unavailable"},
+		{[]installedPlugin{{Scope: "local", ProjectPath: s.ProjectPath, Enabled: false}, {Scope: "user", Enabled: true}}, "disabled"},
 		{[]installedPlugin{foreign, local}, "enabled"},
 		{[]installedPlugin{{Scope: "local", ProjectPath: s.ProjectPath}}, "disabled"},
 		{[]installedPlugin{{Scope: "local", Enabled: true}}, "unknown"},
@@ -423,5 +424,66 @@ func TestProjectPluginRequiresEnabledRegistrationForCheckout(t *testing.T) {
 		if got := s.projectPlugin(tc.items); got != tc.want {
 			t.Errorf("%+v: got %s, want %s", tc.items, got, tc.want)
 		}
+	}
+}
+
+func TestProjectActivation(t *testing.T) {
+	p, err := Bundled()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, client := range []string{"codex", "claude-code"} {
+		t.Run(client, func(t *testing.T) {
+			dir := tempDir(t)
+			f := &fakeClient{client: client}
+			s := Service{Scope: "auto", Client: client, Root: filepath.Join(dir, "marketplace"), ProjectPath: dir, Package: p, Run: f.run}
+			if _, err := s.Apply(context.Background()); err == nil || len(f.writes) != 0 {
+				t.Fatal("activated outside an enabled project", err)
+			}
+			s.ProjectEnabled = true
+			r, err := s.Inspect(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if client == "claude-code" {
+				if r.Scope != "local" || !strings.Contains(strings.Join(r.Steps[len(r.Steps)-1], " "), "--scope local") {
+					t.Fatal(r)
+				}
+				return
+			}
+			if r.Scope != "project" || len(r.Steps) != 1 || r.Steps[0][1] != "marketplace" {
+				t.Fatal(r)
+			}
+			if _, err := os.Stat(r.ProjectConfig); !os.IsNotExist(err) {
+				t.Fatal("preview wrote config", err)
+			}
+			r, err = s.Apply(context.Background())
+			if err != nil || r.State != "configured" || r.PluginInstalled {
+				t.Fatal(r, err)
+			}
+			cfg, err := os.ReadFile(r.ProjectConfig)
+			if err != nil || !strings.Contains(string(cfg), "enabled = true") {
+				t.Fatal(string(cfg), err)
+			}
+			r, err = s.Apply(context.Background())
+			if err != nil || len(r.Steps) != 0 || len(r.ConfigBackups) != 0 {
+				t.Fatal(r, err)
+			}
+		})
+	}
+}
+
+func TestClaudeAutoScopeAfterUserMigration(t *testing.T) {
+	s := Service{Client: "claude-code", Scope: "auto", ProjectPath: t.TempDir()}
+	items := []installedPlugin{{Scope: "user", Enabled: true}, {Scope: "local", ProjectPath: s.ProjectPath, Enabled: true}}
+	item, err := s.installTarget(items)
+	if err != nil || item == nil || item.Scope != "local" {
+		t.Fatal(item, err)
+	}
+	items[0].Enabled = false
+	s.ProjectPath = t.TempDir()
+	item, err = s.installTarget(items)
+	if err != nil || item != nil {
+		t.Fatal("disabled user registration would be re-enabled", item, err)
 	}
 }

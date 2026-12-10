@@ -1696,7 +1696,7 @@ func hookCommand() *cobra.Command {
 					if err != nil {
 						return err
 					}
-					markdown := bootstrap.Markdown(packet)
+					markdown := bootstrap.SessionMarkdown(packet, event.Client)
 					// Best-effort: a failed record only means continuity_bootstrap repeats the packet.
 					_ = bootstrap.RecordDelivery(cmd.Context(), application.DB, bootstrap.Delivery{ProjectID: application.ProjectID, Client: event.Client, SessionID: event.SessionID, DeliveredAt: time.Now(), CheckpointID: packet.CheckpointID(), PacketSHA256: bootstrap.PacketHash(markdown)})
 					// Start sync only after the packet is built and recorded, avoiding

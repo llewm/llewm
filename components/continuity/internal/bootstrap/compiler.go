@@ -658,6 +658,16 @@ func globalOverrides(global, rules []instructions.Section) map[string]instructio
 }
 
 func Markdown(packet Packet) string {
+	return renderMarkdown(packet, "")
+}
+
+// SessionMarkdown references the client's own project instruction file. A user
+// can retrieve the full packet even when native instruction loading is disabled.
+func SessionMarkdown(packet Packet, client string) string {
+	return renderMarkdown(packet, client)
+}
+
+func renderMarkdown(packet Packet, client string) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "# Continuity bootstrap\n\nProject: %s\n\n", packet.Project)
 	if packet.AdoptionGuidance != "" {
@@ -813,6 +823,14 @@ func Markdown(packet Packet) string {
 	if len(packet.Rules) > 0 {
 		out.WriteString("## Active project instructions\n\n")
 		for _, rule := range packet.Rules {
+			source := filepath.Base(rule.Source)
+			if (client == "codex" && source == "AGENTS.md") || ((client == "claude" || client == "claude-code") && source == "CLAUDE.md") {
+				ref := fmt.Sprintf("- %s — %s (sha256: %s). Read this section if absent from client instructions.\n\n", rule.Source, rule.HeadingPath, rule.Hash)
+				if len(ref) < len(rule.Content) {
+					out.WriteString(ref)
+					continue
+				}
+			}
 			fmt.Fprintf(&out, "### %s\n\nSource: %s (sha256: %s)\n\n%s\n\n", rule.HeadingPath, rule.Source, rule.Hash, rule.Content)
 		}
 	}

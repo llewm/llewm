@@ -44,7 +44,7 @@ document are relative to `components/continuity/`.
 
 The package under `plugins/llewm` is a Codex plugin with stdio MCP, lifecycle
 hooks and skills. From the Llewm repository root, use the installed client's
-marketplace workflow shown below; check its `--help` if the interface differs.
+marketplace workflow shown below for explicit user-wide installation. For a trusted project, register the marketplace and set `enabled = true` under `[plugins."llewm@llewm"]` in that checkout’s `.codex/config.toml`.
 
 ```sh
 codex plugin marketplace add ./
@@ -370,7 +370,7 @@ are reported explicitly. Bootstrap selection is session-aware and supports an
 explicit task ID; ambiguous current tasks require selection. See the device-local
 presence section below.
 
-After updating this repository's Codex plugin, refresh the installed copy through
+After updating this repository's Codex plugin, start a fresh client for a project-scoped activation. For an existing user-wide activation, refresh the installed copy through
 its configured marketplace with `codex plugin add llewm@llewm`, then start a new
 thread. Review hook changes through the normal client trust interface. For
 Claude development, run `/reload-plugins` or start a fresh client after source

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/llewm/llewm/components/continuity/internal/adoption"
 	"github.com/llewm/llewm/components/continuity/internal/buildinfo"
 	"github.com/llewm/llewm/components/continuity/internal/clientinstall"
 	"github.com/llewm/llewm/components/continuity/internal/config"
@@ -13,15 +14,18 @@ import (
 )
 
 func installCommand() *cobra.Command {
-	var client, output string
+	var client, output, scope string
 	var dryRun, permissions bool
-	cmd := &cobra.Command{Use: "install", Short: "Install the bundled Llewm plugin for a coding-agent client", Long: "Install the plugin built with this executable at user scope, using the client's own plugin manager. Preview with --dry-run. Run installation yourself at a terminal. --permissions invokes the existing reviewed permission setup after plugin installation; initialize the current Git project first. Hook trust and fresh-session delivery are verified separately. This command never installs the executable, initializes a project, migrates a database, or changes memory sync.", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "install", Short: "Install the bundled Llewm plugin for a coding-agent client", Long: "Install the plugin built with this executable at the selected scope, using the client's own plugin manager. Preview with --dry-run. Run installation yourself at a terminal. --permissions invokes the existing reviewed permission setup after plugin installation; initialize the current Git project first. Hook trust and fresh-session delivery are verified separately. This command never installs the executable, initializes a project, migrates a database, or changes memory sync.", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		format, err := outputFormat(output)
 		if err != nil {
 			return err
 		}
 		if client != "codex" && client != "claude-code" {
 			return fmt.Errorf("--client must be codex or claude-code")
+		}
+		if scope != "auto" && scope != "local" && scope != "project" && scope != "user" {
+			return fmt.Errorf("--scope must be auto, local, project or user")
 		}
 		if !dryRun && !interactiveInput(cmd) {
 			return fmt.Errorf("install changes client setup, so run it yourself at a terminal; agents can use --dry-run")
@@ -34,7 +38,7 @@ func installCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		r := clientinstall.Receipt{Client: client, Scope: "user", Directory: filepath.Join(root, "plugins", "installer", "marketplace"), BundleSHA256: pkg.Digest, PluginVersion: pkg.Version, State: "blocked", Permissions: "needs_review", HookTrust: "needs_client_review", RestartRequired: true}
+		r := clientinstall.Receipt{Client: client, Scope: scope, Directory: filepath.Join(root, "plugins", "installer", "marketplace"), BundleSHA256: pkg.Digest, PluginVersion: pkg.Version, State: "blocked", Permissions: "needs_review", HookTrust: "needs_client_review", RestartRequired: true}
 		r.Executable = buildinfo.Current()
 		// Hooks and MCP use PATH, so refuse a shadowed or unavailable executable
 		// rather than installing a package that would launch a different build.
@@ -65,14 +69,21 @@ func installCommand() *cobra.Command {
 				if dirErr != nil {
 					return dirErr
 				}
+				projectEnabled := false
 				if checkout, e := currentCheckout(cmd); e == nil {
 					directory = checkout.Path
+					if scope != "user" {
+						projectEnabled, err = fullProjectEnabled(checkout.Root)
+						if err != nil {
+							return err
+						}
+					}
 				}
 				directory, err = filepath.Abs(directory)
 				if err != nil {
 					return err
 				}
-				service := clientinstall.Service{ProjectPath: directory, Client: client, Root: r.Directory, Package: pkg, Run: clientinstall.NativeRunnerAt(executable, directory)}
+				service := clientinstall.Service{Scope: scope, ProjectEnabled: projectEnabled, ProjectPath: directory, Client: client, Root: r.Directory, Package: pkg, Run: clientinstall.NativeRunnerAt(executable, directory)}
 				if dryRun {
 					r, err = service.Inspect(cmd.Context())
 				} else {
@@ -95,7 +106,11 @@ func installCommand() *cobra.Command {
 			}
 			setup.SetErr(cmd.ErrOrStderr())
 			setup.SetContext(cmd.Context())
-			args := []string{"client", "permissions", "--client", client, "--write", "--scope", "user"}
+			permissionScope := r.Scope
+			if client == "codex" {
+				permissionScope = "user"
+			}
+			args := []string{"client", "permissions", "--client", client, "--write", "--scope", permissionScope}
 			projectRoot, _ := cmd.Flags().GetString("project-root")
 			if projectRoot != "" {
 				args = append([]string{"--project-root", projectRoot}, args...)
@@ -125,10 +140,32 @@ func installCommand() *cobra.Command {
 		}
 		return err
 	}}
+	cmd.Flags().StringVar(&scope, "scope", "auto", "preserve applicable installations; default new Claude activation to local and Codex activation to project; use user for all projects")
 	cmd.Flags().StringVar(&client, "client", "", "codex or claude-code (required)")
 	_ = cmd.MarkFlagRequired("client")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "inspect and preview without writing packages or client configuration")
 	cmd.Flags().BoolVar(&permissions, "permissions", false, "also run terminal-reviewed client permission setup in an initialized Git project")
 	cmd.Flags().StringVar(&output, "output", "text", "text or json (permission review still uses interactive text)")
 	return cmd
+}
+
+// Inspect the selected store without opening a writer or initializing a project.
+func fullProjectEnabled(root string) (bool, error) {
+	hasState, err := config.HasHookState(root)
+	if err != nil || !hasState {
+		return false, err
+	}
+	cfg, err := config.Load(root)
+	if err != nil {
+		return false, err
+	}
+	db, err := os.Stat(cfg.Storage.Database)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	state, err := adoption.Inspect(root, config.StateDir(root), cfg.Mode)
+	return err == nil && db.Mode().IsRegular() && state.SessionRecovery == "enabled", err
 }

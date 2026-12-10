@@ -76,6 +76,45 @@ func readChange(path string) (FileChange, error) {
 	return c, err
 }
 
+// PluginEnabled reads only the Llewm activation flag in a Codex configuration.
+func PluginEnabled(path string) (bool, error) {
+	change, err := readChange(path)
+	if err != nil {
+		return false, err
+	}
+	var cfg map[string]any
+	if _, err := toml.Decode(string(change.Before), &cfg); err != nil {
+		return false, err
+	}
+	enabled, _ := nestedMap(cfg, "plugins", CodexPlugin)["enabled"].(bool)
+	return enabled, nil
+}
+
+// ProjectPluginPlan adds the project activation without rewriting user TOML.
+// A pre-existing setting or conflicting table is preserved for explicit review.
+func ProjectPluginPlan(path string) (CodexPlan, error) {
+	c, err := readChange(path)
+	if err != nil {
+		return CodexPlan{}, err
+	}
+	var cfg map[string]any
+	if _, err = toml.Decode(string(c.Before), &cfg); err != nil {
+		return CodexPlan{}, err
+	}
+	plugin := nestedMap(cfg, "plugins", CodexPlugin)
+	if enabled, ok := plugin["enabled"]; ok {
+		if enabled == true {
+			return CodexPlan{}, nil
+		}
+		return CodexPlan{}, fmt.Errorf("review the existing disabled or invalid plugin setting in %s", path)
+	}
+	c.After = append(bytes.Clone(c.Before), []byte("\n[plugins.\"llewm@llewm\"]\nenabled = true\n")...)
+	if _, err = toml.Decode(string(c.After), &cfg); err != nil {
+		return CodexPlan{}, fmt.Errorf("preserve the existing configuration and set enabled = true in the Llewm plugin table in %s: %w", path, err)
+	}
+	return CodexPlan{Files: []FileChange{c}}, nil
+}
+
 // PlanCodex derives a non-mutating preview. Existing tool tables are entirely
 // user-owned, even if they contain no approval_mode. Retired unmanaged entries
 // are left for explicit user review. Managed entries are replaced, not appended.
