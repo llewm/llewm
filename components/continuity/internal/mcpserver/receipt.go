@@ -19,15 +19,16 @@ import (
 // just sent: what to cite, what state the write produced, and the record's
 // hash. The read tools return whole records.
 type Receipt struct {
-	PlanChange *trackplan.Change `json:"plan_change,omitempty"`
-	Ref        string            `json:"ref" jsonschema:"the written record as kind:id, with @revision for revisioned records"`
-	Status     string            `json:"status,omitempty" jsonschema:"the record's status, disposition, state, operation, or link relationship"`
-	Authority  string            `json:"authority,omitempty"`
-	SHA256     string            `json:"sha256,omitempty"`
-	Commit     string            `json:"commit,omitempty"`
-	RecordedAt time.Time         `json:"recorded_at,omitzero"`
-	Replay     bool              `json:"replay,omitempty" jsonschema:"the identical record already existed; nothing new was written"`
-	Lease      string            `json:"lease,omitempty" jsonschema:"lease state of the write when the scope is leased or the write is stale"`
+	SizeWarning string            `json:"size_warning,omitempty"`
+	PlanChange  *trackplan.Change `json:"plan_change,omitempty"`
+	Ref         string            `json:"ref" jsonschema:"the written record as kind:id, with @revision for revisioned records"`
+	Status      string            `json:"status,omitempty" jsonschema:"the record's status, disposition, state, operation, or link relationship"`
+	Authority   string            `json:"authority,omitempty"`
+	SHA256      string            `json:"sha256,omitempty"`
+	Commit      string            `json:"commit,omitempty"`
+	RecordedAt  time.Time         `json:"recorded_at,omitzero"`
+	Replay      bool              `json:"replay,omitempty" jsonschema:"the identical record already existed; nothing new was written"`
+	Lease       string            `json:"lease,omitempty" jsonschema:"lease state of the write when the scope is leased or the write is stale"`
 }
 
 // Receipts is the result of a write tool that can write several records.
@@ -57,7 +58,7 @@ func decisionReceipt(value decision.Record) Receipt {
 }
 
 func planReceipt(value trackplan.Plan) Receipt {
-	return Receipt{PlanChange: value.Change, Ref: revisionRef("plan", value.ID, value.Revision), Status: value.Status, Authority: value.Authority, RecordedAt: value.RecordedAt, Lease: leaseState(value.Lease)}
+	return Receipt{SizeWarning: value.SizeWarning(), PlanChange: value.Change, Ref: revisionRef("plan", value.ID, value.Revision), Status: value.Status, Authority: value.Authority, RecordedAt: value.RecordedAt, Lease: leaseState(value.Lease)}
 }
 
 func itemReceipt(value workitem.Item) Receipt {

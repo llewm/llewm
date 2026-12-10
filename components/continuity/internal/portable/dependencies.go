@@ -114,6 +114,11 @@ func ImportDependencies(e Envelope) ([]ImportDependency, bool) {
 			exact("work_item", d.reviews.Links[e.RecordID].ItemID, 0)
 		case "track_plan":
 			for _, v := range d.trackPlans.Plans {
+				for _, item := range v.Items {
+					if item.ChildPlanID != "" {
+						any("track_plan", item.ChildPlanID)
+					}
+				}
 				if v.Revision > 1 {
 					exact("track_plan", v.ID, v.Revision-1)
 				}

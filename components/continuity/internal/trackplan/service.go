@@ -129,6 +129,9 @@ func (service Service) AppendPlanTx(ctx context.Context, tx *sql.Tx, value Plan)
 	if err != nil {
 		return Plan{}, err
 	}
+	if err := resolveChildren(ctx, tx, &value); err != nil {
+		return Plan{}, err
+	}
 	if err := validateItems(value.Items); err != nil {
 		return Plan{}, err
 	}
@@ -190,6 +193,13 @@ func (service Service) AppendPlanTx(ctx context.Context, tx *sql.Tx, value Plan)
 	}
 	rule := service.Policy.For(policyNode)
 	changes := categories(base, value)
+	if base != nil && value.Model == "" && value.Status != "proposed" && len(changes) > 0 && !permits(rule, changes) && !value.ReviewedChanges {
+		return Plan{}, fmt.Errorf("substantive revision needs review; submit as proposed or explicitly confirm reviewed_changes")
+	}
+	if value.ReviewedChanges && latest > 0 && value.BaseRevision != latest {
+		return Plan{}, fmt.Errorf("reviewed changes require the exact latest base_revision")
+	}
+	value.ReviewedChanges = false
 	baseline := 0
 	if base != nil {
 		if base.Model == "" && oneOf(base.Status, "accepted", "active", "completed") {
@@ -253,7 +263,7 @@ func (service Service) AppendPlanTx(ctx context.Context, tx *sql.Tx, value Plan)
 		item := &value.Items[index]
 		evidence, _ := json.Marshal(item.EvidenceRefs)
 		workItems, _ := json.Marshal(item.WorkItemIDs)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO track_plan_items(project_id,plan_id,plan_revision,id,position,title,detail,status,parent_id,evidence_refs_json,work_item_refs_json,progress_note,acceptance_criteria) VALUES(?,?,?,?,?,?,?,?,NULLIF(?,''),?,?,?,?)`, value.ProjectID, value.ID, value.Revision, item.ID, item.Position, item.Title, item.Detail, item.Status, item.ParentID, string(evidence), string(workItems), item.ProgressNote, item.AcceptanceCriteria); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO track_plan_items(project_id,plan_id,plan_revision,id,position,title,detail,status,parent_id,evidence_refs_json,work_item_refs_json,progress_note,acceptance_criteria,child_plan_id) VALUES(?,?,?,?,?,?,?,?,NULLIF(?,''),?,?,?,?,?)`, value.ProjectID, value.ID, value.Revision, item.ID, item.Position, item.Title, item.Detail, item.Status, item.ParentID, string(evidence), string(workItems), item.ProgressNote, item.AcceptanceCriteria, item.ChildPlanID); err != nil {
 			return Plan{}, err
 		}
 	}
@@ -417,6 +427,9 @@ func (service Service) AcceptTx(ctx context.Context, tx *sql.Tx, projectID, id, 
 	if latest.Status != "proposed" {
 		return Plan{}, fmt.Errorf("latest revision %d of plan %s is %s, not proposed", latest.Revision, latest.ID, latest.Status)
 	}
+	if err := resolveChildren(ctx, tx, latest); err != nil {
+		return Plan{}, err
+	}
 	if status == "completed" {
 		for _, item := range latest.Items {
 			if item.Status != "completed" && item.Status != "superseded" {
@@ -427,23 +440,36 @@ func (service Service) AcceptTx(ctx context.Context, tx *sql.Tx, projectID, id, 
 	next := *latest
 	next.Revision, next.Status, next.Creator, next.Model, next.Authority = 0, status, reviewer, "", ""
 	next.BaseRevision = latest.Revision
+	next.ReviewedChanges = true
 	next.RecordedAt, next.Fence, next.Lease = time.Time{}, fence, nil
 	return service.AppendPlanTx(ctx, tx, next)
 }
 
 func (service Service) Plan(ctx context.Context, projectID, id string, revision int) (*Plan, error) {
-	return getPlan(ctx, service.DB, projectID, id, revision)
+	p, err := getPlan(ctx, service.DB, projectID, id, revision)
+	if err == nil && p != nil && revision == 0 {
+		err = projectChildren(ctx, service.DB, p)
+	}
+	return p, err
 }
 
 // EffectivePlan keeps a proposal from displacing the last operative baseline.
 // A superseded baseline stays superseded; it never revives older work.
 func (service Service) EffectivePlan(ctx context.Context, projectID, id string) (*Plan, error) {
-	return effectivePlan(ctx, service.DB, projectID, id)
+	return currentEffectivePlan(ctx, service.DB, projectID, id)
 }
 
 // EffectivePlanTx reads the operative revision within a caller-owned transaction.
 func (service Service) EffectivePlanTx(ctx context.Context, tx *sql.Tx, projectID, id string) (*Plan, error) {
-	return effectivePlan(ctx, tx, projectID, id)
+	return currentEffectivePlan(ctx, tx, projectID, id)
+}
+
+func currentEffectivePlan(ctx context.Context, db planQueryer, projectID, id string) (*Plan, error) {
+	p, err := effectivePlan(ctx, db, projectID, id)
+	if err == nil && p != nil {
+		err = projectChildren(ctx, db, p)
+	}
+	return p, err
 }
 
 func effectivePlan(ctx context.Context, db planQueryer, projectID, id string) (*Plan, error) {
@@ -480,7 +506,7 @@ func getPlan(ctx context.Context, db planQueryer, projectID, id string, revision
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT id,position,title,detail,status,COALESCE(parent_id,''),evidence_refs_json,work_item_refs_json,progress_note,acceptance_criteria FROM track_plan_items WHERE project_id=? AND plan_id=? AND plan_revision=? ORDER BY position,id`, projectID, id, revision)
+	rows, err := db.QueryContext(ctx, `SELECT id,position,title,detail,status,COALESCE(parent_id,''),evidence_refs_json,work_item_refs_json,progress_note,acceptance_criteria,child_plan_id FROM track_plan_items WHERE project_id=? AND plan_id=? AND plan_revision=? ORDER BY position,id`, projectID, id, revision)
 	if err != nil {
 		return nil, err
 	}
@@ -488,7 +514,7 @@ func getPlan(ctx context.Context, db planQueryer, projectID, id string, revision
 	for rows.Next() {
 		var item Item
 		var evidence, workItems string
-		if err := rows.Scan(&item.ID, &item.Position, &item.Title, &item.Detail, &item.Status, &item.ParentID, &evidence, &workItems, &item.ProgressNote, &item.AcceptanceCriteria); err != nil {
+		if err := rows.Scan(&item.ID, &item.Position, &item.Title, &item.Detail, &item.Status, &item.ParentID, &evidence, &workItems, &item.ProgressNote, &item.AcceptanceCriteria, &item.ChildPlanID); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(evidence), &item.EvidenceRefs); err != nil {
@@ -617,6 +643,27 @@ func (service Service) ListPlans(ctx context.Context, projectID string, options 
 }
 
 func (service Service) ListPlansPage(ctx context.Context, projectID string, options PlanListOptions) (PlanListPage, error) {
+	page, err := service.planSummaries(ctx, projectID, options)
+	if err != nil {
+		return PlanListPage{}, err
+	}
+	for i := range page.Plans {
+		value := &page.Plans[i]
+		plan, err := service.EffectivePlan(ctx, projectID, value.ID)
+		if err != nil {
+			return PlanListPage{}, err
+		}
+		value.EffectiveRevision, value.EffectiveStatus = plan.Revision, plan.Status
+		ready, err := service.readyFrom(ctx, *plan)
+		if err != nil {
+			return PlanListPage{}, err
+		}
+		value.ReadyCount = len(ready)
+	}
+	return page, nil
+}
+
+func (service Service) planSummaries(ctx context.Context, projectID string, options PlanListOptions) (PlanListPage, error) {
 	if options.Limit == 0 {
 		options.Limit = 20
 	}
@@ -639,20 +686,6 @@ func (service Service) ListPlansPage(ctx context.Context, projectID string, opti
 		if err != nil {
 			return PlanListPage{}, err
 		}
-		{
-			plan, err := service.EffectivePlan(ctx, projectID, value.ID)
-			if err != nil {
-				return PlanListPage{}, err
-			}
-			value.EffectiveRevision, value.EffectiveStatus = plan.Revision, plan.Status
-			if plan.Status == "accepted" || plan.Status == "active" {
-				for _, item := range readyItems(*plan) {
-					if item.PlanID == plan.ID {
-						value.ReadyCount++
-					}
-				}
-			}
-		}
 		page.Plans = append(page.Plans, value)
 	}
 	if err = rows.Err(); err != nil {
@@ -664,20 +697,24 @@ func (service Service) ListPlansPage(ctx context.Context, projectID string, opti
 
 func (service Service) Ready(ctx context.Context, projectID string, options PlanListOptions) ([]ReadyItem, error) {
 	options.Status = ""
-	plans, err := service.ListPlans(ctx, projectID, options)
+	page, err := service.planSummaries(ctx, projectID, options)
 	if err != nil {
 		return nil, err
 	}
 	result := []ReadyItem{}
-	for _, summary := range plans {
-		if summary.EffectiveStatus != "accepted" && summary.EffectiveStatus != "active" {
-			continue
-		}
-		plan, err := service.Plan(ctx, projectID, summary.ID, summary.EffectiveRevision)
+	seen := map[[2]string]bool{}
+	for _, summary := range page.Plans {
+		items, err := service.ReadyForPlan(ctx, projectID, summary.ID)
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, readyItems(*plan)...)
+		for _, r := range items {
+			key := [2]string{r.PlanID, r.Item.ID}
+			if !seen[key] {
+				seen[key] = true
+				result = append(result, r)
+			}
+		}
 	}
 	return result, nil
 }

@@ -780,6 +780,9 @@ item finished); --creator names the reviewing human.`, Args: cobra.MaximumNArgs(
 			if err != nil {
 				return err
 			}
+			if warning := created.SizeWarning(); warning != "" {
+				fmt.Fprintln(cmd.ErrOrStderr(), warning)
+			}
 			return writeJSON(cmd.OutOrStdout(), created)
 		})
 	}}
@@ -798,8 +801,8 @@ item finished); --creator names the reviewing human.`, Args: cobra.MaximumNArgs(
 		if err != nil {
 			return err
 		}
-		if len(args) == 1 && (ready || render) || len(args) == 0 && history {
-			return errors.New("--history needs a plan ID; --ready and --render take none")
+		if len(args) == 1 && render || len(args) == 0 && history {
+			return errors.New("--history needs a plan ID; --render takes none")
 		}
 		return withApp(cmd, func(application *app.App) error {
 			switch {
@@ -814,6 +817,17 @@ item finished); --creator names the reviewing human.`, Args: cobra.MaximumNArgs(
 				_, err = io.WriteString(cmd.OutOrStdout(), projection.Markdown)
 				return err
 			case ready:
+				if len(args) == 1 {
+					values, err := application.TrackPlans.ReadyForPlan(cmd.Context(), application.ProjectID, args[0])
+					if err != nil {
+						return err
+					}
+					if format == "text" {
+						writeTrackPlanReadyText(cmd, values, options.Limit)
+						return nil
+					}
+					return writeJSON(cmd.OutOrStdout(), values)
+				}
 				values, err := application.TrackPlans.Ready(cmd.Context(), application.ProjectID, trackplan.PlanListOptions{RoadmapNodeID: options.RoadmapNodeID, TaskID: options.TaskID, Limit: options.Limit})
 				if err != nil {
 					return err
@@ -923,7 +937,7 @@ item finished); --creator names the reviewing human.`, Args: cobra.MaximumNArgs(
 	check.Flags().StringVar(&checkPath, "path", trackplan.CurrentPlanProjectionPath, "project-relative projection file to check")
 	check.Flags().StringVar(&checkOutput, "output", "text", "text or json")
 
-	parent.AddCommand(record, show, check)
+	parent.AddCommand(record, show, check, planProgressCommand(), planSplitCommand())
 	var policyNode string
 	policy := &cobra.Command{Use: "policy", Short: "Read effective planning delegation for a track", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		return withApp(cmd, func(application *app.App) error {
@@ -947,6 +961,9 @@ func writeTrackPlanListText(cmd *cobra.Command, page trackplan.PlanListPage) {
 func writeTrackPlanText(cmd *cobra.Command, plan trackplan.Plan, detail bool) {
 	fmt.Fprintf(cmd.OutOrStdout(), "Track plan: plan:%s@%d\n", singleLineText(plan.ID), plan.Revision)
 	fmt.Fprintf(cmd.OutOrStdout(), "Roadmap: %s\nTask: %s\nStatus: %s\nRecorded: %s\nCreator: %s\nAuthority: %s\nTitle: %s\nSummary: %s\nItems: %d (maximum 100; plan limit 256 KiB)\n", singleLineText(canonicalOptionalReference("roadmap", plan.RoadmapNodeID)), singleLineText(canonicalOptionalReference("task", plan.TaskID)), plan.Status, plan.RecordedAt.Format(time.RFC3339Nano), singleLineText(plan.Creator), plan.Authority, singleLineText(plan.Title), singleLineText(plan.Summary), len(plan.Items))
+	if warning := plan.SizeWarning(); warning != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), warning)
+	}
 	if plan.Model != "" {
 		fmt.Fprintf(cmd.OutOrStdout(), "Model: %s\n", singleLineText(plan.Model))
 	}
@@ -954,6 +971,9 @@ func writeTrackPlanText(cmd *cobra.Command, plan trackplan.Plan, detail bool) {
 		fmt.Fprintf(cmd.OutOrStdout(), "Work items: %s\n", joinCanonicalReferences("work_item", plan.WorkItemIDs))
 	}
 	for _, item := range plan.Items {
+		if item.ChildPlanID != "" {
+			fmt.Fprintf(cmd.OutOrStdout(), "item:%s child plan:%s\n", singleLineText(item.ID), singleLineText(item.ChildPlanID))
+		}
 		parent := canonicalOptionalReference("item", item.ParentID)
 		if !detail {
 			fmt.Fprintf(cmd.OutOrStdout(), "item:%s\tposition=%d\tstatus=%s\tparent=%s\tdepends_on=%s\ttitle=%s\n", singleLineText(item.ID), item.Position, item.Status, singleLineText(parent), joinCanonicalReferences("item", item.DependsOn), singleLineText(item.Title))

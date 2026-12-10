@@ -89,14 +89,14 @@ func loadTrackPlan(ctx context.Context, source queryer, projectID, id string, re
 	if err != nil {
 		return value, err
 	}
-	rows, err := source.QueryContext(ctx, `SELECT id,position,title,detail,status,COALESCE(parent_id,''),evidence_refs_json,work_item_refs_json,progress_note,acceptance_criteria FROM track_plan_items WHERE project_id=? AND plan_id=? AND plan_revision=? ORDER BY position,id`, projectID, id, revision)
+	rows, err := source.QueryContext(ctx, `SELECT id,position,title,detail,status,COALESCE(parent_id,''),evidence_refs_json,work_item_refs_json,progress_note,acceptance_criteria,child_plan_id FROM track_plan_items WHERE project_id=? AND plan_id=? AND plan_revision=? ORDER BY position,id`, projectID, id, revision)
 	if err != nil {
 		return value, err
 	}
 	for rows.Next() {
 		var item trackplan.Item
 		var evidence, workItems string
-		if err := rows.Scan(&item.ID, &item.Position, &item.Title, &item.Detail, &item.Status, &item.ParentID, &evidence, &workItems, &item.ProgressNote, &item.AcceptanceCriteria); err != nil {
+		if err := rows.Scan(&item.ID, &item.Position, &item.Title, &item.Detail, &item.Status, &item.ParentID, &evidence, &workItems, &item.ProgressNote, &item.AcceptanceCriteria, &item.ChildPlanID); err != nil {
 			rows.Close()
 			return value, err
 		}
@@ -180,7 +180,7 @@ func trackPlanSpecWithText(lineageID, projectID, projectRoot string, value track
 	}
 	items := append([]trackplan.Item{}, value.Items...)
 	for index := range items {
-		if !portableCheckpointIdentifier(items[index].ID, projectID, projectRoot) || (items[index].ParentID != "" && !portableCheckpointIdentifier(items[index].ParentID, projectID, projectRoot)) {
+		if !portableCheckpointIdentifier(items[index].ID, projectID, projectRoot) || (items[index].ChildPlanID != "" && !portableCheckpointIdentifier(items[index].ChildPlanID, projectID, projectRoot)) || (items[index].ParentID != "" && !portableCheckpointIdentifier(items[index].ParentID, projectID, projectRoot)) {
 			return EnvelopeSpec{}, fmt.Errorf("track plan %q contains a non-portable item ID", value.ID)
 		}
 		for _, identifier := range append(append([]string{}, items[index].DependsOn...), items[index].WorkItemIDs...) {
@@ -204,7 +204,7 @@ func trackPlanSpecWithText(lineageID, projectID, projectRoot string, value track
 	if err != nil {
 		return EnvelopeSpec{}, err
 	}
-	spec := EnvelopeSpec{LineageID: lineageID, RecordType: "track_plan", RecordSchemaVersion: 1, RecordID: value.ID, RecordRevision: value.Revision, RecordedAt: value.RecordedAt, Authority: value.Authority, Index: index, Refs: trackPlanRefs(payload), Payload: body}
+	spec := EnvelopeSpec{LineageID: lineageID, RecordType: "track_plan", RecordSchemaVersion: trackPlanVersion(items), RecordID: value.ID, RecordRevision: value.Revision, RecordedAt: value.RecordedAt, Authority: value.Authority, Index: index, Refs: trackPlanRefs(payload), Payload: body}
 	return spec, validateTrackPlanSpec(spec, payload, validText)
 }
 
@@ -222,9 +222,23 @@ func validateTrackPlanSpec(spec EnvelopeSpec, payload any, validText func(string
 	return err
 }
 
+func trackPlanVersion(items []trackplan.Item) int {
+	for _, item := range items {
+		if item.ChildPlanID != "" {
+			return 2
+		}
+	}
+	return 1
+}
+
 func decodeTrackPlan(envelope Envelope, payload trackPlanPayload, validText func(string, bool) bool) (trackplan.Plan, error) {
-	if envelope.RecordRevision < 1 || !portableIncomingIdentifier(envelope.RecordID) || payload.OperationalSchemaVersion != trackplan.SchemaVersion || !portableIncomingIdentifier(payload.RoadmapNodeID) || !validText(payload.TaskID, false) || !validText(payload.Title, true) || !validText(payload.Summary, true) || !validText(payload.Creator, true) || !validText(payload.Model, false) || !oneOfValue(payload.Status, "proposed", "accepted", "active", "completed", "superseded") || !oneOfValue(envelope.Authority, "model_suggested", "caller_asserted") || (envelope.Authority == "model_suggested" && (payload.Model == "" || (payload.Status != "proposed" && (payload.Change == nil || !oneOfValue(payload.Change.Kind, "progress", "delegated"))))) || (envelope.Authority == "caller_asserted" && payload.Model != "") || !validTrackPlanStrings(payload.WorkItemIDs, validText) || len(payload.Items) == 0 || len(payload.Items) > 100 {
+	if envelope.RecordSchemaVersion != trackPlanVersion(payload.Items) || envelope.RecordRevision < 1 || !portableIncomingIdentifier(envelope.RecordID) || payload.OperationalSchemaVersion != trackplan.SchemaVersion || !portableIncomingIdentifier(payload.RoadmapNodeID) || !validText(payload.TaskID, false) || !validText(payload.Title, true) || !validText(payload.Summary, true) || !validText(payload.Creator, true) || !validText(payload.Model, false) || !oneOfValue(payload.Status, "proposed", "accepted", "active", "completed", "superseded") || !oneOfValue(envelope.Authority, "model_suggested", "caller_asserted") || (envelope.Authority == "model_suggested" && (payload.Model == "" || (payload.Status != "proposed" && (payload.Change == nil || !oneOfValue(payload.Change.Kind, "progress", "delegated"))))) || (envelope.Authority == "caller_asserted" && payload.Model != "") || !validTrackPlanStrings(payload.WorkItemIDs, validText) || len(payload.Items) == 0 || len(payload.Items) > 100 {
 		return trackplan.Plan{}, fmt.Errorf("track plan %s/%d is invalid", envelope.RecordID, envelope.RecordRevision)
+	}
+	for _, item := range payload.Items {
+		if item.ChildPlanID == envelope.RecordID {
+			return trackplan.Plan{}, fmt.Errorf("plan cannot link to itself")
+		}
 	}
 	if !validPortablePlanItems(payload.Items, validText) || !sameReferences(envelope.Refs, trackPlanRefs(payload)) || !checkpointIndexMatches(envelope.Index, envelopeIndex{Title: payload.Title, Status: payload.Status, TaskID: payload.TaskID}) {
 		return trackplan.Plan{}, fmt.Errorf("track plan %s/%d metadata or items are invalid", envelope.RecordID, envelope.RecordRevision)
@@ -239,7 +253,7 @@ func decodeTrackPlan(envelope Envelope, payload trackPlanPayload, validText func
 func validPortablePlanItems(items []trackplan.Item, validText func(string, bool) bool) bool {
 	ids, positions := map[string]bool{}, map[int]bool{}
 	for _, item := range items {
-		if !portableIncomingIdentifier(item.ID) || item.Position < 0 || positions[item.Position] || !validText(item.Title, true) || !validText(item.ProgressNote, false) || !validText(item.AcceptanceCriteria, false) || !validText(item.Detail, false) || !oneOfValue(item.Status, "pending", "ready", "active", "blocked", "completed", "superseded") || !validText(item.ParentID, false) || !validTrackPlanStrings(item.DependsOn, validText) || !validTrackPlanStrings(item.EvidenceRefs, validText) || !validTrackPlanStrings(item.WorkItemIDs, validText) || ids[item.ID] {
+		if (item.ChildPlanID != "" && !portableIncomingIdentifier(item.ChildPlanID)) || !portableIncomingIdentifier(item.ID) || item.Position < 0 || positions[item.Position] || !validText(item.Title, true) || !validText(item.ProgressNote, false) || !validText(item.AcceptanceCriteria, false) || !validText(item.Detail, false) || !oneOfValue(item.Status, "pending", "ready", "active", "blocked", "completed", "superseded") || !validText(item.ParentID, false) || !validTrackPlanStrings(item.DependsOn, validText) || !validTrackPlanStrings(item.EvidenceRefs, validText) || !validTrackPlanStrings(item.WorkItemIDs, validText) || ids[item.ID] {
 			return false
 		}
 		positions[item.Position], ids[item.ID] = true, true
@@ -294,6 +308,20 @@ func trackPlanRefs(payload trackPlanPayload) []Reference {
 	refs := []Reference{{Kind: "roadmap_node", ID: payload.RoadmapNodeID}}
 	if payload.TaskID != "" {
 		refs = append(refs, Reference{Kind: "task", ID: payload.TaskID})
+	}
+	children := map[string]bool{}
+	for _, item := range payload.Items {
+		if item.ChildPlanID != "" {
+			children[item.ChildPlanID] = true
+		}
+	}
+	childIDs := make([]string, 0, len(children))
+	for id := range children {
+		childIDs = append(childIDs, id)
+	}
+	sort.Strings(childIDs)
+	for _, id := range childIDs {
+		refs = append(refs, Reference{Kind: "track_plan", ID: id})
 	}
 	seen := map[string]bool{}
 	for _, id := range payload.WorkItemIDs {

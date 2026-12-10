@@ -125,7 +125,7 @@ func categories(base *Plan, next Plan) []string {
 		if previous.Position != item.Position {
 			set["reorder_items"] = true
 		}
-		if previous.ParentID != item.ParentID || !sameStrings(previous.DependsOn, item.DependsOn) {
+		if previous.ChildPlanID != item.ChildPlanID || previous.ParentID != item.ParentID || !sameStrings(previous.DependsOn, item.DependsOn) {
 			set["dependencies"] = true
 		}
 		if item.Status == "superseded" && previous.Status != "superseded" {
@@ -244,7 +244,7 @@ func ValidateChange(value Plan, base *Plan) error {
 			if base != nil {
 				previous, exists = base.Item(item.ID)
 			}
-			if item.Status == "completed" && (!exists || previous.Status != "completed") && (item.ProgressNote == "" || len(item.EvidenceRefs) == 0) {
+			if item.ChildPlanID == "" && item.Status == "completed" && (!exists || previous.Status != "completed") && (item.ProgressNote == "" || len(item.EvidenceRefs) == 0) {
 				return fmt.Errorf("completing item %s requires a progress note and evidence", item.ID)
 			}
 		}

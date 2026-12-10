@@ -181,3 +181,88 @@ func TestFullAgencyCanCreatePlanAndPolicyCannotBeForgedInInput(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestItemProgressAndReviewGuard(t *testing.T) {
+	s, p := approvedFixture(t)
+	ctx := t.Context()
+	note := "Checked the implementation"
+	update, err := s.ProgressPlan(ctx, p.ProjectID, p.ID, p.Revision, "agent", "model", ItemProgress{ItemID: "one", Status: "completed", Note: &note, Evidence: []string{"commit:abc"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.AppendPlan(ctx, update)
+	if err != nil || len(saved.Items) != 2 || saved.Items[1].ID != "two" {
+		t.Fatal(saved, err)
+	}
+	if _, err := s.AppendPlan(ctx, update); err == nil {
+		t.Fatal("accepted stale patch")
+	}
+	saved.Model = ""
+	saved.Revision = 0
+	saved.BaseRevision = 2
+	saved.Items = saved.Items[:1]
+	if _, err := s.AppendPlan(ctx, saved); err == nil {
+		t.Fatal("accepted unreviewed removal without model attribution")
+	}
+	saved.Status = "proposed"
+	if _, err := s.AppendPlan(ctx, saved); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestChildCompletionUnblocksParentWithoutRewritingHistory(t *testing.T) {
+	s, parent := approvedFixture(t)
+	ctx := t.Context()
+	child := parent
+	child.ID = "child"
+	child.Revision = 0
+	if _, err := s.AppendPlan(ctx, child); err != nil {
+		t.Fatal(err)
+	}
+	parent.Revision = 0
+	parent.BaseRevision = 1
+	parent.ReviewedChanges = true
+	parent.Items[0].ChildPlanID = child.ID
+	if _, err := s.AppendPlan(ctx, parent); err != nil {
+		t.Fatal(err)
+	}
+	child.Status = "completed"
+	for i := range child.Items {
+		child.Items[i].Status = "completed"
+		child.Items[i].ChildPlanID = ""
+	}
+	if _, err := s.AppendPlan(ctx, child); err != nil {
+		t.Fatal(err)
+	}
+	ready, err := s.ReadyForPlan(ctx, parent.ProjectID, parent.ID)
+	if err != nil || len(ready) != 1 || ready[0].Item.ID != "two" {
+		t.Fatal(ready, err)
+	}
+	past, err := s.Plan(ctx, parent.ProjectID, parent.ID, 2)
+	if err != nil || past.Items[0].Status != "active" {
+		t.Fatal(past, err)
+	}
+	current, err := s.Plan(ctx, parent.ProjectID, parent.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.Revision = 0
+	current.Status = "completed"
+	current.Items[1].Status = "completed"
+	if _, err := s.AppendPlan(ctx, *current); err != nil {
+		t.Fatal(err)
+	}
+	child.Status = "active"
+	child.Items[0].Status = "pending"
+	if _, err := s.AppendPlan(ctx, child); err != nil {
+		t.Fatal(err)
+	}
+	ready, err = s.ReadyForPlan(ctx, parent.ProjectID, parent.ID)
+	if err != nil || len(ready) != 1 || ready[0].PlanID != child.ID {
+		t.Fatal(ready, err)
+	}
+	child.Status = "active"
+	child.Items[0].ChildPlanID = parent.ID
+	if _, err := s.AppendPlan(ctx, child); err == nil {
+		t.Fatal("accepted parent-child cycle")
+	}
+}

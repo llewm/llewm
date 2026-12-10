@@ -10,23 +10,24 @@ import (
 const SchemaVersion = 1
 
 type Plan struct {
-	BaseRevision  int       `json:"base_revision,omitempty"`
-	Change        *Change   `json:"change,omitempty"`
-	ProjectID     string    `json:"project_id"`
-	ID            string    `json:"id"`
-	Revision      int       `json:"revision"`
-	RoadmapNodeID string    `json:"roadmap_node_id"`
-	TaskID        string    `json:"task_id,omitempty"`
-	Title         string    `json:"title"`
-	Summary       string    `json:"summary"`
-	Status        string    `json:"status"`
-	Creator       string    `json:"creator"`
-	Model         string    `json:"model,omitempty"`
-	Authority     string    `json:"authority"`
-	WorkItemIDs   []string  `json:"work_item_ids"`
-	Items         []Item    `json:"items"`
-	RecordedAt    time.Time `json:"recorded_at"`
-	SchemaVersion int       `json:"schema_version"`
+	ReviewedChanges bool      `json:"reviewed_changes,omitempty"`
+	BaseRevision    int       `json:"base_revision,omitempty"`
+	Change          *Change   `json:"change,omitempty"`
+	ProjectID       string    `json:"project_id"`
+	ID              string    `json:"id"`
+	Revision        int       `json:"revision"`
+	RoadmapNodeID   string    `json:"roadmap_node_id"`
+	TaskID          string    `json:"task_id,omitempty"`
+	Title           string    `json:"title"`
+	Summary         string    `json:"summary"`
+	Status          string    `json:"status"`
+	Creator         string    `json:"creator"`
+	Model           string    `json:"model,omitempty"`
+	Authority       string    `json:"authority"`
+	WorkItemIDs     []string  `json:"work_item_ids"`
+	Items           []Item    `json:"items"`
+	RecordedAt      time.Time `json:"recorded_at"`
+	SchemaVersion   int       `json:"schema_version"`
 	// Fence is the lease the writer presents for the plan; a required scope
 	// refuses the revision without it. Lease is the stamp the revision got.
 	Fence lease.Fence  `json:"-"`
@@ -34,6 +35,7 @@ type Plan struct {
 }
 
 type Item struct {
+	ChildPlanID        string   `json:"child_plan_id,omitempty"`
 	ProgressNote       string   `json:"progress_note,omitempty"`
 	AcceptanceCriteria string   `json:"acceptance_criteria,omitempty"`
 	ID                 string   `json:"id"`
@@ -109,6 +111,7 @@ type ReadyItem struct {
 // Outline is a plan revision without item detail, evidence, or work items: what
 // most plan reads need. Plan reads return it unless detail is requested.
 type Outline struct {
+	SizeWarning      string        `json:"size_warning,omitempty"`
 	Change           *Change       `json:"change,omitempty"`
 	ID               string        `json:"id"`
 	Revision         int           `json:"revision"`
@@ -126,12 +129,13 @@ type Outline struct {
 }
 
 type ItemOutline struct {
-	ID        string   `json:"id"`
-	Position  int      `json:"position"`
-	Title     string   `json:"title"`
-	Status    string   `json:"status"`
-	ParentID  string   `json:"parent_id,omitempty"`
-	DependsOn []string `json:"depends_on,omitempty"`
+	ChildPlanID string   `json:"child_plan_id,omitempty"`
+	ID          string   `json:"id"`
+	Position    int      `json:"position"`
+	Title       string   `json:"title"`
+	Status      string   `json:"status"`
+	ParentID    string   `json:"parent_id,omitempty"`
+	DependsOn   []string `json:"depends_on,omitempty"`
 }
 
 // OutlineSummaryBytes bounds the plan summary in an outline; summaries that
@@ -140,9 +144,9 @@ const OutlineSummaryBytes = 512
 
 func (p Plan) Outline() Outline {
 	summary, truncated := truncateBytes(p.Summary, OutlineSummaryBytes)
-	outline := Outline{Change: p.Change, ID: p.ID, Revision: p.Revision, RoadmapNodeID: p.RoadmapNodeID, TaskID: p.TaskID, Title: p.Title, Summary: summary, SummaryTruncated: truncated, Status: p.Status, Creator: p.Creator, Model: p.Model, Authority: p.Authority, RecordedAt: p.RecordedAt, Items: make([]ItemOutline, 0, len(p.Items))}
+	outline := Outline{SizeWarning: p.SizeWarning(), Change: p.Change, ID: p.ID, Revision: p.Revision, RoadmapNodeID: p.RoadmapNodeID, TaskID: p.TaskID, Title: p.Title, Summary: summary, SummaryTruncated: truncated, Status: p.Status, Creator: p.Creator, Model: p.Model, Authority: p.Authority, RecordedAt: p.RecordedAt, Items: make([]ItemOutline, 0, len(p.Items))}
 	for _, item := range p.Items {
-		outline.Items = append(outline.Items, ItemOutline{ID: item.ID, Position: item.Position, Title: item.Title, Status: item.Status, ParentID: item.ParentID, DependsOn: item.DependsOn})
+		outline.Items = append(outline.Items, ItemOutline{ChildPlanID: item.ChildPlanID, ID: item.ID, Position: item.Position, Title: item.Title, Status: item.Status, ParentID: item.ParentID, DependsOn: item.DependsOn})
 	}
 	return outline
 }

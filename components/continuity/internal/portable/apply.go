@@ -886,9 +886,25 @@ func validateApplyDependencies(ctx context.Context, tx *sql.Tx, projectID string
 			return fmt.Errorf("work item link %s references a missing work item", id)
 		}
 	}
+	bundledPlanIDs := map[string]bool{}
+	for _, v := range decoded.trackPlans.Plans {
+		bundledPlanIDs[v.ID] = true
+	}
 	for _, value := range decoded.trackPlans.Plans {
 		if _, appendRecord := appendKeys[identityKey("track_plan", value.ID, value.Revision)]; !appendRecord {
 			continue
+		}
+		for _, item := range value.Items {
+			if item.ChildPlanID == "" || bundledPlanIDs[item.ChildPlanID] {
+				continue
+			}
+			exists, err := rowExists(ctx, tx, "SELECT 1 FROM track_plan_revisions WHERE project_id=? AND id=?", projectID, item.ChildPlanID)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return fmt.Errorf("missing child plan %q", item.ChildPlanID)
+			}
 		}
 		if value.Revision > 1 {
 			if _, bundled := decoded.trackPlans.Plans[roadmapRecordKey(value.ID, value.Revision-1)]; !bundled {
@@ -1204,7 +1220,7 @@ func appendTrackPlanRecords(ctx context.Context, tx *sql.Tx, projectID string, v
 			if err != nil {
 				return err
 			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO track_plan_items(project_id,plan_id,plan_revision,id,position,title,detail,status,parent_id,evidence_refs_json,work_item_refs_json,progress_note,acceptance_criteria) VALUES(?,?,?,?,?,?,?,?,NULLIF(?,''),?,?,?,?)`, projectID, value.ID, value.Revision, item.ID, item.Position, item.Title, item.Detail, item.Status, item.ParentID, string(evidence), string(workItemRefs), item.ProgressNote, item.AcceptanceCriteria)
+			_, err = tx.ExecContext(ctx, `INSERT INTO track_plan_items(project_id,plan_id,plan_revision,id,position,title,detail,status,parent_id,evidence_refs_json,work_item_refs_json,progress_note,acceptance_criteria,child_plan_id) VALUES(?,?,?,?,?,?,?,?,NULLIF(?,''),?,?,?,?,?)`, projectID, value.ID, value.Revision, item.ID, item.Position, item.Title, item.Detail, item.Status, item.ParentID, string(evidence), string(workItemRefs), item.ProgressNote, item.AcceptanceCriteria, item.ChildPlanID)
 			if err != nil {
 				return fmt.Errorf("append track plan item %s/%d/%s: %w", value.ID, value.Revision, item.ID, err)
 			}
@@ -1220,6 +1236,17 @@ func appendTrackPlanRecords(ctx context.Context, tx *sql.Tx, projectID string, v
 			if _, err := tx.ExecContext(ctx, `INSERT INTO track_plan_work_items(project_id,plan_id,plan_revision,item_id) VALUES(?,?,?,?)`, projectID, value.ID, value.Revision, itemID); err != nil {
 				return fmt.Errorf("append track plan work item: %w", err)
 			}
+		}
+	}
+	// All record IDs are now present, including children sorted after their parent.
+	checked := map[string]bool{}
+	for _, v := range plans {
+		if checked[v.ID] || trackPlanVersion(v.Items) == 1 {
+			continue
+		}
+		checked[v.ID] = true
+		if _, err := (trackplan.Service{}).EffectivePlanTx(ctx, tx, projectID, v.ID); err != nil {
+			return err
 		}
 	}
 	return nil

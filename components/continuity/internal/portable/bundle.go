@@ -49,7 +49,7 @@ var supportedRecordSchemas = map[string]int{
 	"roadmap_release": 1,
 	"work_narrative":  1, "work_narrative_supersession": 1,
 	"work_item": 1, "work_item_disposition": 1, "work_item_link": 1,
-	"track_plan":                   1,
+	"track_plan":                   2,
 	"actor_invocation":             1,
 	"decision":                     1,
 	"topic_revision":               1,
@@ -539,7 +539,7 @@ func supportedRecordSchema(recordType string, version int) bool {
 	if !supported {
 		return false
 	}
-	if recordType == "roadmap_node" {
+	if recordType == "roadmap_node" || recordType == "track_plan" {
 		return version == 1 || version == latest
 	}
 	return version == latest

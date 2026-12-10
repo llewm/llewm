@@ -309,10 +309,9 @@ Attributable proposals are work items (API 85, 6e4a): `continuity_item_capture`,
 `continuity_item`, and `continuity_item_disposition` capture, read, and review
 ideas, bugs, tasks, and research questions without selecting them; acceptance remains planning state,
 not authority to execute. See [work items](work-items.md).
-`continuity_track_plan_record` appends a complete immutable plan revision;
+`continuity_track_plan_record` accepts a complete revision or an item-level progress patch. Each write appends an immutable revision.
 `continuity_track_plan` lists plans or reads an outline, one item, full detail,
-history, or dependency-satisfied ready items. Model-attributed revisions remain
-proposed until the user reviews them. Recording a plan with an existing task and
+history, or dependency-satisfied ready items. The effective plan policy determines which model-attributed revisions require review. The plan outline includes typed child links and size warnings. Readiness follows child links. Recording a plan with an existing task and
 node binds them (API 100); explicit binding is also available through
 `llewm roadmap link --kind task`. `continuity_work` reads the joined
 inventory. These reads do not select or authorize work.

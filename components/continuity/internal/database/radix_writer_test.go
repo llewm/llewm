@@ -22,10 +22,10 @@ func TestRadixMigrationFencesHeldOldWriterAndRetainsBackupFloor(t *testing.T) {
 		t.Fatalf("migration: %+v %v", receipt, err)
 	}
 	var stale *StaleWriterError
-	if err := CheckWriter(ctx, old, 137); !errors.As(err, &stale) || stale.Floor != 138 {
+	if err := CheckWriter(ctx, old, 137); !errors.As(err, &stale) || stale.Floor != 145 {
 		t.Fatalf("held old writer not fenced: %v", err)
 	}
-	if err := CheckWriter(ctx, old, 138); err != nil {
+	if err := CheckWriter(ctx, old, 145); err != nil {
 		t.Fatal(err)
 	}
 	retained, err := sql.Open("sqlite", "file:"+filepath.ToSlash(backup)+"?mode=ro")

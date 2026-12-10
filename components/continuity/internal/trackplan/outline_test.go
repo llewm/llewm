@@ -35,3 +35,14 @@ func TestOutlineOmitsItemDetail(t *testing.T) {
 		t.Fatalf("revision summary = %+v", summary)
 	}
 }
+
+func TestSizeWarningAppearsBeforeHardCap(t *testing.T) {
+	p := Plan{Items: make([]Item, 44)}
+	if p.Outline().SizeWarning != "" {
+		t.Fatal("early warning")
+	}
+	p.Items = append(p.Items, Item{})
+	if !strings.Contains(p.Outline().SizeWarning, "45 of 100") {
+		t.Fatal("missing split warning")
+	}
+}

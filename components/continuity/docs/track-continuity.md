@@ -124,3 +124,69 @@ private rather than serving as current installation instructions.
 
 Continuity does not infer priorities, assign agents, schedule work, create worktrees,
 merge branches, execute a plan, or silently disposition a suggestion.
+
+### Updating one item
+
+Use the revision shown in the plan outline. Evidence is additive. Omitted
+fields and other items retain their values. A stale write returns an error.
+The compact receipt identifies the new immutable revision.
+
+```sh
+llewm track-plan progress release files-3-view --base-revision 135 \
+  --status completed --note 'Viewer acceptance tests passed' \
+  --evidence commit:abcd1234 --creator codex --model MODEL
+```
+
+In MCP, send `continuity_track_plan_record` with `id`, `base_revision`,
+`creator`, `model`, `status: "proposed"` and a `progress` object containing
+`item_id` and the changed `status`, `progress_note`, or `evidence_refs`.
+Progress policy determines whether the result becomes operative or proposed.
+For structural changes, submit a complete proposal. An explicitly reviewed
+human replacement under review policy requires `reviewed_changes: true` and
+the exact base revision. The existing command to review a proposed revision
+continues to work.
+
+### Splitting a large plan
+
+At 45 items the outline and MCP write receipt suggest splitting the plan.
+Create one JSON proposal naming the parent revision and every child revision.
+For example, to attach an existing plan and move two items into a new child:
+
+```json
+{
+  "parent": "release", "base_revision": 135,
+  "children": [
+    {"parent_item": "files-3-view", "plan": "files-view-plan", "base_revision": 8},
+    {"parent_item": "router", "plan": "router-plan", "base_revision": 0,
+     "move": ["router-api", "router-tests"]}
+  ]
+}
+```
+
+Preview with `llewm track-plan split --file split.json`. Review the resulting
+revisions together and apply the same file with `--apply --reviewer NAME`.
+All plan writes share a transaction. Stale inputs, missing leases, collisions
+and invalid dependencies roll back the entire group. Where required, supply
+per-plan `lease_claims` keyed by plan ID. A zero child revision creates a plan.
+A positive revision attaches an existing one. Existing child status is retained.
+Set `status: "completed"` to create an archive child for finished items.
+
+Moved items retain IDs, completion, evidence and a reference to their original
+revision. Existing revisions remain available via `show PLAN --revision N`.
+Dependencies within a child remain item-specific. Dependencies across the split
+are lifted to the corresponding parent anchor, which can delay downstream work
+until the whole child completes. Inspect these changes in the preview.
+
+A parent item names its child with `child_plan_id`. Current reads derive the
+item's status from the operative child. Pending proposals preserve the last
+operative baseline. A child with only a proposal, or a superseded child, blocks
+its parent item. Exact revision reads retain the recorded status. Use
+`llewm brief ITEM` or `llewm track-plan show PLAN --ready` to discover ready
+child items.
+
+Migration 102 adds child links to existing plan storage and advances the writer
+floor to 145. Use the normal backup-verified database migration and restart
+older writers. Upgrade syncing peers before exchanging linked plans. Unlinked
+revisions retain their version-1 portable representation. Linked revisions use
+version 2. To recover the pre-upgrade state, restore the verified pre-migration
+backup with the matching binary.

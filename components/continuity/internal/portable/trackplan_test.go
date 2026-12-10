@@ -67,6 +67,10 @@ func TestTrackPlanRecordsRoundTripReplayCollisionAndDependencies(t *testing.T) {
 		}
 	}
 
+	parent := trackplan.Plan{ProjectID: sourceProject, ID: "linked-parent", RoadmapNodeID: first.RoadmapNodeID, Title: "Release", Summary: "One child", Creator: "reviewer", Status: "active", Items: []trackplan.Item{{ID: "anchor", Title: "Child work", Status: "pending", ChildPlanID: first.ID}}}
+	if _, err := service.AppendPlan(ctx, parent); err != nil {
+		t.Fatal(err)
+	}
 	loaded, err := LoadOperationalRecords(ctx, sourceDB, sourceProject)
 	if err != nil {
 		t.Fatal(err)
@@ -95,6 +99,10 @@ func TestTrackPlanRecordsRoundTripReplayCollisionAndDependencies(t *testing.T) {
 	}
 	if applied.Receipt == nil || applied.Receipt.AppendedRecords != len(bundle.Records) {
 		t.Fatalf("unexpected track-plan apply: %#v", applied)
+	}
+	linked, err := (trackplan.Service{DB: targetDB}).Plan(targetCtx, targetProject, parent.ID, 0)
+	if err != nil || linked == nil || linked.Items[0].ChildPlanID != first.ID || linked.Items[0].Status != "active" {
+		t.Fatal(linked, err)
 	}
 	history, err := (trackplan.Service{DB: targetDB}).PlanHistory(targetCtx, targetProject, first.ID)
 	if err != nil || len(history) != 2 || history[1].Items[0].Status != "completed" || history[1].Items[1].DependsOn[0] != "codec" || len(history[0].WorkItemIDs) != 1 || history[0].Items[0].WorkItemIDs[0] != source.ID {
@@ -133,7 +141,7 @@ func TestTrackPlanRecordsRoundTripReplayCollisionAndDependencies(t *testing.T) {
 
 	var planSpec EnvelopeSpec
 	for _, spec := range loaded.Records {
-		if spec.RecordType == "track_plan" && spec.RecordRevision == 1 {
+		if spec.RecordType == "track_plan" && spec.RecordID == first.ID && spec.RecordRevision == 1 {
 			planSpec = spec
 			break
 		}

@@ -14,7 +14,7 @@ import (
 )
 
 // latestMigration is the newest migration this build embeds.
-const latestMigration = "101_redaction_projection_reviews.sql"
+const latestMigration = "102_track_plan_children.sql"
 
 func migrationsBefore(to string) []string {
 	names := []string{}

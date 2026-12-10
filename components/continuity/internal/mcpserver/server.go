@@ -437,21 +437,23 @@ type ItemDispositionInput struct {
 }
 
 type TrackPlanRecordInput struct {
-	BaseRevision  int              `json:"base_revision,omitempty" jsonschema:"latest; agent writes require it"`
-	ID            string           `json:"id"`
-	Revision      int              `json:"revision,omitempty"`
-	RoadmapNodeID string           `json:"roadmap_node_id,omitempty" jsonschema:"with items: required"`
-	TaskID        string           `json:"task_id,omitempty"`
-	Title         string           `json:"title,omitempty" jsonschema:"with items: required"`
-	Summary       string           `json:"summary,omitempty" jsonschema:"with items: required"`
-	Status        string           `json:"status"`
-	Creator       string           `json:"creator"`
-	Model         string           `json:"model,omitempty"`
-	WorkItemIDs   []string         `json:"work_item_ids,omitempty"`
-	Items         []trackplan.Item `json:"items,omitempty" jsonschema:"omit for human review"`
-	LeaseHolder   string           `json:"lease_holder,omitempty"`
-	LeaseSession  string           `json:"lease_session,omitempty"`
-	LeaseToken    int64            `json:"lease_token,omitempty"`
+	Progress        *trackplan.ItemProgress `json:"progress,omitempty" jsonschema:"patch one item with exact base_revision and model; omit items"`
+	ReviewedChanges bool                    `json:"reviewed_changes,omitempty"`
+	BaseRevision    int                     `json:"base_revision,omitempty" jsonschema:"latest; agent writes require it"`
+	ID              string                  `json:"id"`
+	Revision        int                     `json:"revision,omitempty"`
+	RoadmapNodeID   string                  `json:"roadmap_node_id,omitempty" jsonschema:"with items: required"`
+	TaskID          string                  `json:"task_id,omitempty"`
+	Title           string                  `json:"title,omitempty" jsonschema:"with items: required"`
+	Summary         string                  `json:"summary,omitempty" jsonschema:"with items: required"`
+	Status          string                  `json:"status"`
+	Creator         string                  `json:"creator"`
+	Model           string                  `json:"model,omitempty"`
+	WorkItemIDs     []string                `json:"work_item_ids,omitempty"`
+	Items           []trackplan.Item        `json:"items,omitempty" jsonschema:"omit for human review"`
+	LeaseHolder     string                  `json:"lease_holder,omitempty"`
+	LeaseSession    string                  `json:"lease_session,omitempty"`
+	LeaseToken      int64                   `json:"lease_token,omitempty"`
 }
 
 type TrackPlanShowInput struct {
@@ -1077,12 +1079,27 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 		ledger.add(receipt.Ref)
 		return nil, receipt, nil
 	})
-	addWriteTool(server, application, &mcp.Tool{Name: "continuity_track_plan_record", Description: "Record plan progress/intent under policy; omit items for explicit human review."}, func(ctx context.Context, _ *mcp.CallToolRequest, input TrackPlanRecordInput) (*mcp.CallToolResult, Receipt, error) {
+	addWriteTool(server, application, &mcp.Tool{Name: "continuity_track_plan_record", Description: "Patch progress, replace items, or omit both for human review."}, func(ctx context.Context, _ *mcp.CallToolRequest, input TrackPlanRecordInput) (*mcp.CallToolResult, Receipt, error) {
+		if input.Progress != nil {
+			if input.Model == "" || input.Items != nil || input.Status != "proposed" || input.ReviewedChanges || input.Title != "" || input.Summary != "" || input.TaskID != "" || input.RoadmapNodeID != "" || input.WorkItemIDs != nil || input.Revision != 0 {
+				return nil, Receipt{}, fmt.Errorf("progress accepts only id, base_revision, creator, model, proposed status and lease")
+			}
+			p, err := application.TrackPlans.ProgressPlan(ctx, application.ProjectID, input.ID, input.BaseRevision, input.Creator, input.Model, *input.Progress)
+			if err != nil {
+				return nil, Receipt{}, err
+			}
+			p.Fence.Claim = lease.Claim{Holder: input.LeaseHolder, SessionID: input.LeaseSession, Token: input.LeaseToken}
+			value, err := application.AppendPlan(ctx, p)
+			return nil, planReceipt(value), err
+		}
 		if input.Items == nil {
+			if input.Model != "" {
+				return nil, Receipt{}, fmt.Errorf("human review cannot carry model attribution")
+			}
 			value, err := application.AcceptPlan(ctx, input.ID, input.Status, input.Creator, lease.Claim{Holder: input.LeaseHolder, SessionID: input.LeaseSession, Token: input.LeaseToken})
 			return nil, planReceipt(value), err
 		}
-		value, err := application.AppendPlan(ctx, trackplan.Plan{Fence: lease.Fence{Claim: lease.Claim{Holder: input.LeaseHolder, SessionID: input.LeaseSession, Token: input.LeaseToken}}, ProjectID: application.ProjectID, ID: input.ID, Revision: input.Revision, BaseRevision: input.BaseRevision, RoadmapNodeID: input.RoadmapNodeID, TaskID: input.TaskID, Title: input.Title, Summary: input.Summary, Status: input.Status, Creator: input.Creator, Model: input.Model, WorkItemIDs: input.WorkItemIDs, Items: input.Items})
+		value, err := application.AppendPlan(ctx, trackplan.Plan{ReviewedChanges: input.ReviewedChanges, Fence: lease.Fence{Claim: lease.Claim{Holder: input.LeaseHolder, SessionID: input.LeaseSession, Token: input.LeaseToken}}, ProjectID: application.ProjectID, ID: input.ID, Revision: input.Revision, BaseRevision: input.BaseRevision, RoadmapNodeID: input.RoadmapNodeID, TaskID: input.TaskID, Title: input.Title, Summary: input.Summary, Status: input.Status, Creator: input.Creator, Model: input.Model, WorkItemIDs: input.WorkItemIDs, Items: input.Items})
 		return nil, planReceipt(value), err
 	})
 	addTool(server, &mcp.Tool{Name: "continuity_track_plan", Description: "Read plan outline; detail/item/history expand; omit id to list; policy reads delegation."}, func(ctx context.Context, _ *mcp.CallToolRequest, input TrackPlanShowInput) (*mcp.CallToolResult, TrackPlanResult, error) {
@@ -1096,6 +1113,10 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 		options := trackplan.PlanListOptions{Status: input.Status, RoadmapNodeID: input.RoadmapNodeID, TaskID: input.TaskID, Limit: input.Limit}
 		switch {
 		case input.Ready:
+			if input.ID != "" {
+				values, err := application.TrackPlans.ReadyForPlan(ctx, application.ProjectID, input.ID)
+				return nil, TrackPlanResult{Ready: values}, err
+			}
 			values, err := application.TrackPlans.Ready(ctx, application.ProjectID, trackplan.PlanListOptions{RoadmapNodeID: input.RoadmapNodeID, TaskID: input.TaskID, Limit: input.Limit})
 			return nil, TrackPlanResult{Ready: values}, err
 		case input.ID == "":

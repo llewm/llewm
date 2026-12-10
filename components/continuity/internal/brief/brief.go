@@ -106,6 +106,39 @@ func Resolve(ctx context.Context, db *sql.DB, projectID, ref string) (Candidate,
 			matches = append(matches, c)
 		}
 	}
+	// A split retains the exact source revision in each moved item's evidence.
+	// Match only a current descendant carrying a reference to a real source row.
+	if len(matches) == 0 && plan != "" {
+		rows, err := db.QueryContext(ctx, `WITH RECURSIVE latest AS (
+ SELECT id,MAX(revision) rev FROM track_plan_revisions WHERE project_id=? GROUP BY id
+ ), descendants(id) AS (
+ SELECT ? UNION SELECT i.child_plan_id FROM descendants d
+ JOIN latest l ON l.id=d.id JOIN track_plan_items i ON i.plan_id=l.id AND i.plan_revision=l.rev
+ WHERE i.project_id=? AND i.child_plan_id<>''
+ )
+ SELECT DISTINCT i.plan_id,i.id,i.title,i.status,i.detail FROM descendants d
+ JOIN latest l ON l.id=d.id JOIN track_plan_items i ON i.plan_id=l.id AND i.plan_revision=l.rev
+ JOIN track_plan_items old ON old.project_id=i.project_id AND old.plan_id=? AND old.id=i.id
+ JOIN json_each(i.evidence_refs_json) ref ON ref.value='plan:'||old.plan_id||'@'||old.plan_revision||'/'||old.id
+ WHERE i.project_id=? AND d.id<>? ORDER BY i.plan_id,i.position`, projectID, plan, projectID, plan, projectID, plan)
+		if err != nil {
+			return Candidate{}, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var c Candidate
+			if err := rows.Scan(&c.PlanID, &c.ItemID, &c.Title, &c.Status, &c.Detail); err != nil {
+				return Candidate{}, err
+			}
+			c.Label = Label(c.Title)
+			if c.ItemID == item || (c.Label != "" && strings.EqualFold(c.Label, item)) {
+				matches = append(matches, c)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return Candidate{}, err
+		}
+	}
 	if len(matches) > 1 {
 		var open []Candidate
 		for _, m := range matches {
@@ -155,6 +188,8 @@ type GrantRef struct {
 
 // Brief is everything a session needs to start one plan item.
 type Brief struct {
+	ChildPlanID    string         `json:"child_plan_id,omitempty"`
+	ChildReady     []string       `json:"child_ready,omitempty"`
 	PlanID         string         `json:"plan_id"`
 	PlanRevision   int            `json:"plan_revision"`
 	RoadmapNodeID  string         `json:"roadmap_node_id"`
@@ -193,6 +228,16 @@ func Build(ctx context.Context, db *sql.DB, projectID, ref string) (Brief, error
 	item := byID[found.ItemID]
 	out := Brief{PlanID: plan.ID, PlanRevision: plan.Revision, RoadmapNodeID: plan.RoadmapNodeID, TaskID: plan.TaskID, ItemID: item.ID, Label: Label(item.Title), Title: item.Title, Status: item.Status, Detail: item.Detail,
 		DependsOn: []Dependency{}, Decisions: []DecisionRef{}, StartingPoints: []string{}, Docs: []string{}, Procedures: []ProcedureRef{}, OtherEvidence: []string{}}
+	if item.ChildPlanID != "" {
+		out.ChildPlanID = item.ChildPlanID
+		ready, err := (trackplan.Service{DB: db}).ReadyForPlan(ctx, projectID, item.ChildPlanID)
+		for _, r := range ready {
+			out.ChildReady = append(out.ChildReady, r.PlanID+"/"+r.Item.ID)
+		}
+		if err != nil {
+			return Brief{}, err
+		}
+	}
 	for _, id := range item.DependsOn {
 		dependency := Dependency{ItemID: id, Status: "unknown"}
 		if other, ok := byID[id]; ok {
@@ -244,6 +289,12 @@ func Markdown(b Brief) string {
 		fmt.Fprintf(&out, " · task %s", b.TaskID)
 	}
 	fmt.Fprintf(&out, "\n\n## Goal and done-when\n\n%s\n", b.Detail)
+	if b.ChildPlanID != "" {
+		fmt.Fprintf(&out, "\nChild plan: %s\n", b.ChildPlanID)
+		for _, r := range b.ChildReady {
+			fmt.Fprintf(&out, "- Ready: %s\n", r)
+		}
+	}
 	if len(b.DependsOn) > 0 {
 		out.WriteString("\n## Depends on\n\n")
 		for _, d := range b.DependsOn {

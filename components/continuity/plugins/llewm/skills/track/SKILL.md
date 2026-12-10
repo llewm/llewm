@@ -6,7 +6,7 @@ description: Keep a roadmap track's plan persisted and current in Continuity. Us
 # Keep a track plan current
 
 Persist plans in Continuity, not only in files or conversation. Use the connected
-track-plan/roadmap tools or the CLI. Read the full current revision before writing
+track-plan/roadmap tools or the CLI. Read the full current revision before replacing a plan
 and supply its exact `base_revision`; stale autonomous writes are refused. Read
 `continuity_track_plan` with `policy: true` (or `track-plan policy --node ID`) to
 inspect the effective delegation. If a proposal is pending, use the list read's
@@ -26,7 +26,7 @@ model identity on every model-authored revision; never impersonate human review.
    proposal and obtain explicit approval before recording a human review without
    items. Delegated changes need no extra review within the configured bounds.
    A proposal leaves the last operative baseline available to readiness reads.
-3. **Record progress autonomously by default.** Keep intent fields unchanged;
+3. **Record progress autonomously by default.** For one item use the record tool with `progress: {item_id, status, progress_note, evidence_refs}`, `status: "proposed"`, model attribution and the latest `base_revision`. Alternatively use `llewm track-plan progress PLAN ITEM`. For larger plans preview `llewm track-plan split --file FILE` and review the whole group before applying. Keep intent fields unchanged;
    update item status, `progress_note`, and add evidence. Do not append progress
    history to `detail` or change acceptance criteria to declare success.
    Completion requires an attributable note explaining satisfaction of the

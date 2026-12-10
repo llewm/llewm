@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/llewm/llewm/components/continuity/internal/trackplan"
 	"sort"
 	"strings"
 	"time"
@@ -796,7 +797,8 @@ type planState struct {
 // latestPlanStates returns the latest revision status and open-item count of each
 // track plan, grouped by roadmap node.
 func (service Service) latestPlanStates(ctx context.Context, projectID string) (map[string][]planState, error) {
-	rows, err := service.DB.QueryContext(ctx, `SELECT p.roadmap_node_id, p.status,
+	rows, err := service.DB.QueryContext(ctx, `SELECT p.roadmap_node_id, p.id,p.status,
+ EXISTS(SELECT 1 FROM track_plan_items i WHERE i.project_id=p.project_id AND i.plan_id=p.id AND i.plan_revision=p.revision AND i.child_plan_id<>''),
 		(SELECT COUNT(*) FROM track_plan_items i WHERE i.project_id=p.project_id AND i.plan_id=p.id AND i.plan_revision=p.revision AND i.status NOT IN ('completed','superseded'))
 		FROM track_plan_revisions p
 		JOIN (SELECT id, COALESCE(MAX(CASE WHEN status!='proposed' THEN revision END),MAX(revision)) revision FROM track_plan_revisions WHERE project_id=? GROUP BY id) latest ON latest.id=p.id AND latest.revision=p.revision
@@ -807,10 +809,24 @@ func (service Service) latestPlanStates(ctx context.Context, projectID string) (
 	defer rows.Close()
 	states := map[string][]planState{}
 	for rows.Next() {
-		var node string
+		var node, id string
+		var linked bool
 		var state planState
-		if err = rows.Scan(&node, &state.status, &state.openItems); err != nil {
+		if err = rows.Scan(&node, &id, &state.status, &linked, &state.openItems); err != nil {
 			return nil, err
+		}
+		if linked {
+			p, err := (trackplan.Service{DB: service.DB}).EffectivePlan(ctx, projectID, id)
+			if err != nil {
+				return nil, err
+			}
+			state.status = p.Status
+			state.openItems = 0
+			for _, item := range p.Items {
+				if item.Status != "completed" && item.Status != "superseded" {
+					state.openItems++
+				}
+			}
 		}
 		states[node] = append(states[node], state)
 	}

@@ -122,6 +122,9 @@ func (service Service) RenderCurrentPlan(ctx context.Context, projectID string) 
 		if plan == nil {
 			return CurrentPlanProjection{}, fmt.Errorf("track plan %s@%d disappeared from read snapshot", summary.ID, summary.Revision)
 		}
+		if err := resolveChildren(ctx, tx, plan); err != nil {
+			return CurrentPlanProjection{}, err
+		}
 		plans = append(plans, *plan)
 	}
 	if err := tx.Commit(); err != nil {
@@ -263,6 +266,9 @@ func renderCurrentPlans(plans []Plan) string {
 		}
 		for _, item := range plan.Items {
 			fmt.Fprintf(&out, "- item:%s (position %d, status `%s`): %s\n", planMarkdownText(item.ID), item.Position, planMarkdownText(item.Status), planMarkdownText(item.Title))
+			if item.ChildPlanID != "" {
+				fmt.Fprintf(&out, "  Child plan: `plan:%s`\n", planMarkdownText(item.ChildPlanID))
+			}
 			if item.Detail != "" {
 				fmt.Fprintf(&out, "  Detail: %s\n", planMarkdownText(item.Detail))
 			}

@@ -62,12 +62,12 @@ fields; an explicit empty `allow = []` clears inherited bounds.
 
 Inspect effective policy with `llewm track-plan policy --node NODE_ID`, or
 MCP `continuity_track_plan` with `policy: true` and `roadmap_node_id`.
-Read the full plan before updating it. Supply the exact latest revision as
+Read the outline and the affected item for a progress patch. Read the full plan before replacing it. Supply the exact latest revision as
 `base_revision`; autonomous writes with missing or stale baselines are refused.
 Use `model` on every agent-authored write. No policy makes it acceptable to omit
 model identity or name the person as creator for an agent observation.
 
-Send the full item set through `continuity_track_plan_record`, or JSON to
+For one item send a `progress` object through `continuity_track_plan_record`, or use `llewm track-plan progress PLAN ITEM`. For a replacement send the full item set through that tool, or JSON to
 `llewm track-plan record --file PATH`. Keep `detail` unchanged for progress;
 put the result in `progress_note` and add `evidence_refs`. A proposed input that
 qualifies as autonomous progress inherits the operative status. A permitted
