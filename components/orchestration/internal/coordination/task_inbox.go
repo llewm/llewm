@@ -17,6 +17,13 @@ type BrokerAcknowledgment struct {
 // The existing event log is authoritative, including acknowledgments recorded
 // before inbox support. Indexes also cover existing databases on first open.
 const ackFilter = "body<>'' AND json_extract(body,'$.command.action')='ack'"
+const retireFilter = "body<>'' AND json_extract(body,'$.command.action')='retire'"
+
+// Receipts for a retired message disappear from delivery along with the message.
+func unretiredSQL(alias string) string {
+	return "NOT EXISTS (SELECT 1 FROM messages r WHERE " + retireFilter + " AND json_extract(r.body,'$.command.reply_to') IN (" + alias + ".id, CASE WHEN json_extract(" + alias + ".body,'$.command.action')='ack' THEN json_extract(" + alias + ".body,'$.command.reply_to') END))"
+}
+
 const hasAckSQL = "SELECT EXISTS(SELECT 1 FROM messages WHERE " + ackFilter + " AND json_extract(body,'$.command.reply_to')=?)"
 
 func claimListener(ctx context.Context, tx *sql.Tx, c BrokerCommand, own BrokerSession) error {
@@ -48,7 +55,7 @@ func claimListener(ctx context.Context, tx *sql.Tx, c BrokerCommand, own BrokerS
 func inboxSnapshot(ctx context.Context, tx *sql.Tx, q BrokerQuery, high int64, out BrokerFeed) (BrokerFeed, error) {
 	// Select the earliest ack for legacy logs with more than one. Join by the
 	// original addressed message, since an ack itself routes back to its sender.
-	const query = `SELECT m.body,a.body,CASE WHEN a.sequence IS NOT NULL AND json_extract(a.body,'$.client') IS NULL THEN (
+	query := `SELECT m.body,a.body,CASE WHEN a.sequence IS NOT NULL AND json_extract(a.body,'$.client') IS NULL THEN (
         SELECT json_extract(st.body,'$.command.agent') FROM messages st WHERE st.sequence<a.sequence
         AND json_extract(st.body,'$.command.action')='state'
         AND json_extract(st.body,'$.command.session_id')=json_extract(a.body,'$.command.session_id')
@@ -56,7 +63,7 @@ func inboxSnapshot(ctx context.Context, tx *sql.Tx, q BrokerQuery, high int64, o
         SELECT sequence FROM messages WHERE ` + ackFilter + ` AND json_extract(body,'$.command.reply_to')=m.id ORDER BY sequence LIMIT 1)
         WHERE m.sequence>? AND m.sequence<=? AND m.body<>'' AND json_extract(m.body,'$.command.action')='message'
         AND (json_extract(m.body,'$.command.to_session')=? OR json_extract(m.body,'$.command.to_task')=?)
-        AND (a.sequence IS NOT NULL)=? ORDER BY m.sequence LIMIT 16`
+        AND ` + unretiredSQL("m") + ` AND (a.sequence IS NOT NULL)=? ORDER BY m.sequence LIMIT 16`
 	rows, err := tx.QueryContext(ctx, query, q.After, high, q.SessionID, q.TaskID, q.Inbox == "acknowledged")
 	if err != nil {
 		return out, err

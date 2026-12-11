@@ -518,3 +518,17 @@ func TestLocalListenerReceiptReplayAndTakeover(t *testing.T) {
 	stop()
 	<-finished
 }
+
+func TestBindingAfterTaskWrite(t *testing.T) {
+	for _, tt := range []struct{ input, result, want string }{
+		{`{"task_id":"viewer"}`, `{"isError":false,"content":[]}`, "viewer"},
+		{`{"task_id":"viewer","dry_run":true}`, `{}`, ""},
+		{`{"task_id":"viewer"}`, `{"isError":true}`, ""},
+		{`{"task_id":"bad/path"}`, `{}`, ""},
+		{`{"task_id":"done","status":"completed"}`, `{}`, ""},
+	} {
+		if got := writtenTask(json.RawMessage(tt.input), json.RawMessage(tt.result)); got != tt.want {
+			t.Errorf("binding %q, want %q", got, tt.want)
+		}
+	}
+}

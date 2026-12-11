@@ -32,6 +32,7 @@ func brokerRoutes(store *coordination.Store, base string) http.Handler {
 		}
 		out, err := store.BrokerExecute(r.Context(), bearerToken(r), c)
 		out.ListenerInbox = base == "/v1/broker" && c.Action == "listen"
+		out.ConditionalBinding = base == "/v1/broker" && c.Action == "state"
 		out.NotificationInbox = base == "/v1/broker" && c.Action == "state"
 		writeResponse(w, out, err)
 	})

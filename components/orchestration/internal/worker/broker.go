@@ -88,6 +88,10 @@ func newBrokerServer(c BrokerConfig, shared bool) (*mcp.Server, error) {
 	mcp.AddTool(server, &mcp.Tool{Name: "broker_ack", Description: "Explicitly acknowledge a received message after inspection.", Annotations: write}, a.ack)
 	mcp.AddTool(server, &mcp.Tool{Name: "broker_pull", Description: "Read changes from a saved broker cursor or wait up to 20 seconds for replies/session changes.", Annotations: read}, a.pull)
 	mcp.AddTool(server, &mcp.Tool{Name: "broker_inbox", Description: "Read a bounded page of incoming messages and acknowledgments. Resume with the returned broker.id and next_after.", Annotations: read}, a.inbox)
+	if !shared {
+		mcp.AddTool(server, &mcp.Tool{Name: "broker_resource", Description: "Declare or undeclare your task on a resource, hold with a TTL and status, or release it. Read it with broker_pull resource.", Annotations: write}, a.resource)
+	}
+	mcp.AddTool(server, &mcp.Tool{Name: "broker_retire", Description: "Permanently remove an obsolete message or receipt from delivery, preserving its history and reason.", Annotations: write}, a.retire)
 	return server, nil
 }
 
@@ -186,28 +190,34 @@ func (a *brokerAdapter) state(ctx context.Context, req *mcp.CallToolRequest, in 
 }
 
 type BrokerSendInput struct {
-	RequestID string   `json:"request_id"`
-	ToSession string   `json:"to_session,omitempty"`
-	ToTask    string   `json:"to_task,omitempty"`
-	ReplyTo   string   `json:"reply_to,omitempty" jsonschema:"Incoming message ID to reply to. Omit to_task and to_session when replying."`
-	Text      string   `json:"text"`
-	Refs      []string `json:"refs,omitempty"`
+	Agent      string   `json:"agent,omitempty"`
+	TaskID     string   `json:"task_id,omitempty"`
+	ToResource string   `json:"to_resource,omitempty"`
+	RequestID  string   `json:"request_id"`
+	ToSession  string   `json:"to_session,omitempty"`
+	ToTask     string   `json:"to_task,omitempty"`
+	ReplyTo    string   `json:"reply_to,omitempty" jsonschema:"Incoming message ID to reply to. Omit to_task and to_session when replying."`
+	Text       string   `json:"text"`
+	Refs       []string `json:"refs,omitempty"`
 }
 
 func (a *brokerAdapter) send(ctx context.Context, req *mcp.CallToolRequest, in BrokerSendInput) (*mcp.CallToolResult, coordination.BrokerReceipt, error) {
-	return a.execute(ctx, req, coordination.BrokerCommand{Action: "message", RequestID: in.RequestID, ToSession: in.ToSession, ToTask: in.ToTask, ReplyTo: in.ReplyTo, Text: in.Text, Refs: in.Refs})
+	return a.execute(ctx, req, coordination.BrokerCommand{Action: "message", Agent: in.Agent, TaskID: in.TaskID, ToResource: in.ToResource, RequestID: in.RequestID, ToSession: in.ToSession, ToTask: in.ToTask, ReplyTo: in.ReplyTo, Text: in.Text, Refs: in.Refs})
 }
 
 type BrokerAckInput struct {
+	Agent     string `json:"agent,omitempty"`
+	TaskID    string `json:"task_id,omitempty"`
 	RequestID string `json:"request_id"`
 	ReplyTo   string `json:"reply_to"`
 }
 
 func (a *brokerAdapter) ack(ctx context.Context, req *mcp.CallToolRequest, in BrokerAckInput) (*mcp.CallToolResult, coordination.BrokerReceipt, error) {
-	return a.execute(ctx, req, coordination.BrokerCommand{Action: "ack", RequestID: in.RequestID, ReplyTo: in.ReplyTo})
+	return a.execute(ctx, req, coordination.BrokerCommand{Action: "ack", Agent: in.Agent, TaskID: in.TaskID, RequestID: in.RequestID, ReplyTo: in.ReplyTo})
 }
 
 type BrokerPullInput struct {
+	Resource     string `json:"resource,omitempty"`
 	Inbox        string `json:"inbox,omitempty" jsonschema:"Use deliveries for incoming messages and acknowledgments without presence events. Local inbox: pending or acknowledged for task handoff, or notification for one incoming message or acknowledgment from a hook cursor."`
 	BrokerID     string `json:"broker_id,omitempty"`
 	After        int64  `json:"after"`
@@ -232,10 +242,32 @@ func (a *brokerAdapter) pull(ctx context.Context, req *mcp.CallToolRequest, in B
 	if err != nil {
 		return nil, out, err
 	}
-	q := coordination.BrokerQuery{Inbox: in.Inbox, BrokerID: in.BrokerID, After: in.After, SessionID: id, TaskID: a.config.TaskID, ReplyTo: in.ReplyTo, WatchSession: in.WatchSession, WaitSeconds: in.WaitSeconds}
+	q := coordination.BrokerQuery{Resource: in.Resource, Inbox: in.Inbox, BrokerID: in.BrokerID, After: in.After, SessionID: id, TaskID: a.config.TaskID, ReplyTo: in.ReplyTo, WatchSession: in.WatchSession, WaitSeconds: in.WaitSeconds}
 	err = a.request(ctx, http.MethodPost, "/v1/broker/pull", q, &out)
 	if err == nil && out.SessionCleared {
 		return nil, coordination.BrokerFeed{}, coordination.ErrClearedSession
 	}
 	return nil, out, err
+}
+
+type BrokerRetireInput struct {
+	RequestID string `json:"request_id"`
+	ReplyTo   string `json:"reply_to"`
+	Text      string `json:"text" jsonschema:"Reason for retiring this exact message or acknowledgment."`
+}
+
+func (a *brokerAdapter) retire(ctx context.Context, req *mcp.CallToolRequest, in BrokerRetireInput) (*mcp.CallToolResult, coordination.BrokerReceipt, error) {
+	return a.execute(ctx, req, coordination.BrokerCommand{Action: "retire", RequestID: in.RequestID, ReplyTo: in.ReplyTo, Text: in.Text})
+}
+
+type BrokerResourceInput struct {
+	RequestID  string `json:"request_id"`
+	Resource   string `json:"resource"`
+	Operation  string `json:"operation" jsonschema:"declare, undeclare, hold or release"`
+	TTLSeconds int    `json:"ttl_seconds,omitempty"`
+	Text       string `json:"text,omitempty" jsonschema:"Short resource status on hold or renewal."`
+}
+
+func (a *brokerAdapter) resource(ctx context.Context, req *mcp.CallToolRequest, in BrokerResourceInput) (*mcp.CallToolResult, coordination.BrokerReceipt, error) {
+	return a.execute(ctx, req, coordination.BrokerCommand{Action: "resource", RequestID: in.RequestID, Resource: in.Resource, Operation: in.Operation, TTLSeconds: in.TTLSeconds, Text: in.Text})
 }

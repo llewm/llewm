@@ -77,7 +77,11 @@ func testBrokerMCPRequestReplyAndAcknowledgment(t *testing.T, shared bool) {
 	}
 	bob := newClient("bob", bobTask)
 	tools, err := alice.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 6 {
+	wantTools := 8
+	if shared {
+		wantTools = 7
+	}
+	if err != nil || len(tools.Tools) != wantTools {
 		t.Fatalf("tools %v %v", tools, err)
 	}
 	for _, c := range []*mcp.ClientSession{alice, bob} {

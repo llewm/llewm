@@ -2181,14 +2181,14 @@ func checkpointReference(id string) string {
 }
 
 func bootstrapCommand() *cobra.Command {
-	var output string
+	var output, routingSession string
 	var selection checkpoint.Selection
 	command := &cobra.Command{
 		Use:   "bootstrap",
 		Short: "Compile the compact bootstrap for a fresh session",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return withApp(cmd, func(application *app.App) error {
-				packet, err := application.Bootstrap.BuildSelected(cmd.Context(), application.ProjectID, application.Root, application.Config.Project.Name, selection)
+				packet, err := application.Bootstrap.BuildForSession(cmd.Context(), application.ProjectID, application.Root, application.Config.Project.Name, selection, routingSession)
 				if err != nil {
 					return err
 				}
@@ -2205,6 +2205,7 @@ func bootstrapCommand() *cobra.Command {
 		},
 	}
 	command.Flags().StringVar(&output, "output", "text", "text or json")
+	command.Flags().StringVar(&routingSession, "routing-session", "", "apply normal SessionStart selection for this observed session")
 	addSelectionFlags(command, &selection)
 	return command
 }

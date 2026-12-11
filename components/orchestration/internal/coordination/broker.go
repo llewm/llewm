@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -67,7 +68,13 @@ func openBroker(path string, create bool, project, machine, scope string) (*Stor
 		_, err = s.db.Exec("CREATE INDEX IF NOT EXISTS inbox_deliveries ON messages(sequence) WHERE " + deliveryFilter)
 	}
 	if err == nil && scope == "machine" {
+		_, err = s.db.Exec(resourceTables)
+	}
+	if err == nil && scope == "machine" {
 		_, err = s.db.Exec("CREATE INDEX IF NOT EXISTS inbox_ack ON messages(json_extract(body,'$.command.reply_to'), sequence) WHERE " + ackFilter)
+	}
+	if err == nil {
+		_, err = s.db.Exec("CREATE INDEX IF NOT EXISTS inbox_retired ON messages(json_extract(body,'$.command.reply_to')) WHERE " + retireFilter)
 	}
 	if err == nil {
 		var identity BrokerIdentity
@@ -98,21 +105,26 @@ func (s *Store) BrokerInfo(ctx context.Context, token string) (BrokerIdentity, e
 
 // Session labels and claimed task/scope are advisory observations, never locks.
 type BrokerSession struct {
-	ListenerID string    `json:"listener_id,omitempty"`
-	Cleared    bool      `json:"cleared,omitempty"`
-	ID         string    `json:"id"`
-	Actor      string    `json:"actor"`
-	TaskID     string    `json:"task_id,omitempty"`
-	Agent      string    `json:"agent"`
-	Machine    string    `json:"machine,omitempty"` // caller assertion, not authentication
-	State      string    `json:"state"`             // active, ended; expired is derived at read time
-	Summary    string    `json:"summary,omitempty"`
-	Refs       []string  `json:"refs,omitempty"`
-	UpdatedAt  time.Time `json:"updated_at"`
-	ValidUntil time.Time `json:"valid_until"`
+	BindingSequence int64     `json:"binding_sequence,omitempty"`
+	ListenerID      string    `json:"listener_id,omitempty"`
+	Cleared         bool      `json:"cleared,omitempty"`
+	ID              string    `json:"id"`
+	Actor           string    `json:"actor"`
+	TaskID          string    `json:"task_id,omitempty"`
+	Agent           string    `json:"agent"`
+	Machine         string    `json:"machine,omitempty"` // caller assertion, not authentication
+	State           string    `json:"state"`             // active, ended; expired is derived at read time
+	Summary         string    `json:"summary,omitempty"`
+	Refs            []string  `json:"refs,omitempty"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	ValidUntil      time.Time `json:"valid_until"`
 }
 
 type BrokerCommand struct {
+	BindIfUnset     string   `json:"bind_if_unset,omitempty"`
+	Resource        string   `json:"resource,omitempty"`
+	Operation       string   `json:"operation,omitempty"`
+	ToResource      string   `json:"to_resource,omitempty"`
 	ListenerID      string   `json:"listener_id,omitempty"` // claim being released
 	Takeover        bool     `json:"takeover,omitempty"`
 	ClientLifecycle string   `json:"client_lifecycle,omitempty"` // clear or resume, observed by the local client hook
@@ -135,15 +147,16 @@ type BrokerCommand struct {
 }
 
 type BrokerReceipt struct {
-	ListenerInbox     bool   `json:"listener_inbox,omitempty"`     // local HTTP listen capability
-	NotificationInbox bool   `json:"notification_inbox,omitempty"` // capability advertised on local HTTP state receipts
-	Warning           string `json:"warning,omitempty"`
-	SchemaVersion     int    `json:"schema_version"`
-	BrokerID          string `json:"broker_id"`
-	ID                string `json:"id"`
-	Sequence          int64  `json:"sequence"`
-	Status            string `json:"status"`            // locally_stored, shared_stored, acknowledged
-	TaskID            string `json:"task_id,omitempty"` // effective task after a state update
+	ConditionalBinding bool   `json:"conditional_binding,omitempty"`
+	ListenerInbox      bool   `json:"listener_inbox,omitempty"`     // local HTTP listen capability
+	NotificationInbox  bool   `json:"notification_inbox,omitempty"` // capability advertised on local HTTP state receipts
+	Warning            string `json:"warning,omitempty"`
+	SchemaVersion      int    `json:"schema_version"`
+	BrokerID           string `json:"broker_id"`
+	ID                 string `json:"id"`
+	Sequence           int64  `json:"sequence"`
+	Status             string `json:"status"`            // locally_stored, shared_stored, acknowledged
+	TaskID             string `json:"task_id,omitempty"` // effective task after a state update
 }
 
 type BrokerEvent struct {
@@ -157,6 +170,7 @@ type BrokerEvent struct {
 }
 
 type BrokerQuery struct {
+	Resource        string `json:"resource,omitempty"`
 	TaskAckAfter    int64  `json:"task_ack_after,omitempty"`
 	SessionAckAfter int64  `json:"session_ack_after,omitempty"`
 	Inbox           string `json:"inbox,omitempty"` // deliveries, pending, acknowledged, listener or notification
@@ -173,6 +187,7 @@ type BrokerQuery struct {
 var ErrClearedSession = errors.New("broker adapter session was cleared; reconnect the adapter with the current client session ID before using the broker")
 
 type BrokerFeed struct {
+	Resource          *BrokerResource `json:"resource,omitempty"`
 	SessionCleared    bool            `json:"session_cleared,omitempty"`
 	TaskID            string          `json:"task_id,omitempty"` // effective local routing scope for this cursor
 	SessionsTruncated bool            `json:"sessions_truncated"`
@@ -190,7 +205,7 @@ func cleanBrokerCommand(c BrokerCommand) (BrokerCommand, error) {
 	if c.SchemaVersion != 1 || !safeID(c.RequestID) || !safeID(c.SessionID) {
 		return c, errors.New("schema_version 1 and valid request_id/session_id required")
 	}
-	for _, id := range []string{c.TaskID, c.Agent, c.Machine, c.ToSession, c.ToTask, c.ReplyTo} {
+	for _, id := range []string{c.TaskID, c.Agent, c.Machine, c.Resource, c.ToResource, c.BindIfUnset, c.ToSession, c.ToTask, c.ReplyTo} {
 		if id != "" && !safeID(id) {
 			return c, errors.New("invalid or sensitive identifier")
 		}
@@ -210,6 +225,15 @@ func cleanBrokerCommand(c BrokerCommand) (BrokerCommand, error) {
 	}
 	if c.Takeover && c.Action != "listen" {
 		return c, errors.New("takeover requires listen")
+	}
+	if c.BindIfUnset != "" && (c.Action != "state" || !c.KeepTask || c.State != "active") {
+		return c, errors.New("bind_if_unset requires an active task-preserving state")
+	}
+	if c.Action != "resource" && (c.Operation != "" || c.Resource != "") {
+		return c, errors.New("resource and operation require a resource command")
+	}
+	if c.ToResource != "" && (c.Action != "message" || c.ToSession != "" || c.ToTask != "" || c.ReplyTo != "") {
+		return c, errors.New("to_resource requires a message without other recipients or reply_to")
 	}
 	switch c.ClientLifecycle {
 	case "":
@@ -241,13 +265,19 @@ func cleanBrokerCommand(c BrokerCommand) (BrokerCommand, error) {
 		if c.ToSession != "" || c.ToTask != "" || c.ReplyTo != "" {
 			return c, errors.New("state does not accept message routing fields")
 		}
+	case "resource":
+		if err := validateResource(c); err != nil {
+			return c, err
+		}
 	case "listen", "unlisten":
 		if c.TaskID == "" || c.KeepTask || c.Resume || c.Agent != "" || c.Machine != "" || c.State != "" || c.TTLSeconds != 0 || c.ToSession != "" || c.ToTask != "" || c.ReplyTo != "" || c.Text != "" || len(c.Refs) > 0 {
 			return c, errors.New("listen requires a bound task and no message or state fields")
 		}
-	case "message", "ack":
-		if c.Agent != "" {
-			return c, errors.New("agent belongs on state commands; omit it from messages and acknowledgments")
+	case "message", "ack", "retire":
+		// Session state is authoritative for agent attribution.
+		c.Agent = ""
+		if c.Action == "retire" && (c.ReplyTo == "" || strings.TrimSpace(c.Text) == "" || c.ToTask != "" || c.ToSession != "" || len(c.Refs) > 0) {
+			return c, errors.New("retire requires a message or acknowledgment ID and reason")
 		}
 		if c.KeepTask || c.Resume || c.State != "" || c.Machine != "" || c.TTLSeconds != 0 || (c.ToSession != "" && c.ToTask != "") {
 			return c, errors.New("message requires at most one recipient and no state fields")
@@ -311,6 +341,9 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 	identity, err := s.brokerIdentity(ctx)
 	if err != nil {
 		return empty, err
+	}
+	if identity.Scope == "shared" && (c.Action == "resource" || c.ToResource != "" || c.BindIfUnset != "") {
+		return empty, errors.New("local broker required")
 	}
 	if identity.Scope == "shared" && (c.Action == "listen" || c.Action == "unlisten") {
 		return empty, errors.New("task listening requires a local broker")
@@ -387,6 +420,9 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 	if c.Action == "state" {
 		if c.KeepTask {
 			c.TaskID = previous.TaskID
+			if c.TaskID == "" {
+				c.TaskID = c.BindIfUnset
+			}
 		}
 		if c.Text == "" && c.TaskID == previous.TaskID {
 			c.Text = previous.Summary
@@ -395,6 +431,17 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 			c.Refs = previous.Refs
 		}
 		session := BrokerSession{Cleared: c.ClientLifecycle == "clear", ID: c.SessionID, Actor: m.ID, TaskID: c.TaskID, Agent: c.Agent, Machine: c.Machine, State: c.State, Summary: c.Text, Refs: c.Refs, UpdatedAt: now, ValidUntil: now.Add(time.Duration(c.TTLSeconds) * time.Second)}
+		session.BindingSequence = previous.BindingSequence
+		if previous.ID == "" || previous.TaskID != c.TaskID {
+			if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(sequence),0)+1 FROM messages").Scan(&session.BindingSequence); err != nil {
+				return empty, err
+			}
+		} else if session.BindingSequence == 0 {
+			// Initialize existing sessions from their recorded history on upgrade.
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MIN(sequence),0) FROM messages WHERE json_extract(body,'$.command.session_id')=? AND json_extract(body,'$.command.action')='state' AND sequence> (SELECT COALESCE(MAX(sequence),0) FROM messages WHERE json_extract(body,'$.command.session_id')=? AND json_extract(body,'$.command.action')='state' AND COALESCE(json_extract(body,'$.command.task_id'),'')<>?)`, c.SessionID, c.SessionID, c.TaskID).Scan(&session.BindingSequence); err != nil {
+				return empty, err
+			}
+		}
 		if c.State == "active" && previous.TaskID == c.TaskID {
 			session.ListenerID = previous.ListenerID
 		}
@@ -406,13 +453,46 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 			return empty, err
 		}
 	}
+	if c.Action == "resource" {
+		if err := updateResource(ctx, tx, c, now); err != nil {
+			return empty, err
+		}
+		c.ToTask = c.TaskID
+	}
+	var resourceTasks []string
+	if c.ToResource != "" {
+		resourceTasks, err = resourceRecipients(ctx, tx, c.ToResource, now)
+		if err != nil {
+			return empty, err
+		}
+		c.ToTask = resourceTasks[0]
+	}
 	if c.Action == "listen" || c.Action == "unlisten" {
 		if err := claimListener(ctx, tx, c, previous); err != nil {
 			return empty, err
 		}
 		c.ToSession = c.SessionID
 	}
-	if c.ReplyTo != "" {
+	if c.Action == "retire" {
+		parent, err := loadBrokerEvent(ctx, tx, c.ReplyTo)
+		if err != nil {
+			return empty, err
+		}
+		if parent.Command.Action != "message" && parent.Command.Action != "ack" {
+			return empty, errors.New("only a message or acknowledgment can be retired")
+		}
+		if parent.Actor != m.ID && parent.Command.ToSession != c.SessionID && (c.TaskID == "" || parent.Command.ToTask != c.TaskID) {
+			return empty, ErrForbidden
+		}
+		c.ToSession = c.SessionID
+	} else if c.ReplyTo != "" {
+		var retired bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM messages WHERE "+retireFilter+" AND json_extract(body,'$.command.reply_to')=?)", c.ReplyTo).Scan(&retired); err != nil {
+			return empty, err
+		}
+		if retired {
+			return empty, errors.New("message retired")
+		}
 		parent, e := loadBrokerEvent(ctx, tx, c.ReplyTo)
 		if e != nil {
 			return empty, e
@@ -452,21 +532,7 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 		}
 		clearedRecipient = recipient.Cleared
 	}
-	// The ID is stable across retry and broker restart, and globally names its origin.
-	id := identity.ID + "-" + randomID()
-	result, err := tx.ExecContext(ctx, "INSERT INTO messages(id,actor,request_id,digest,body,receipt) VALUES(?,?,?,?,?,?)", id, m.ID, c.RequestID, hash, "", " ")
-	if err != nil {
-		return empty, err
-	}
-	seq, err := result.LastInsertId()
-	if err != nil {
-		return empty, err
-	}
-	event := BrokerEvent{Sequence: seq, ID: id, Actor: m.ID, At: now, Command: c}
-	if c.Action == "ack" && identity.Scope == "machine" {
-		event.Client = previous.Agent
-	}
-	receipt := BrokerReceipt{SchemaVersion: 1, BrokerID: identity.ID, ID: id, Sequence: seq, Status: "locally_stored", TaskID: c.TaskID}
+	receipt := BrokerReceipt{SchemaVersion: 1, BrokerID: identity.ID, Status: "locally_stored", TaskID: c.TaskID}
 	if identity.Scope == "machine" && clearedRecipient && c.Action == "message" {
 		receipt.Warning = "The recipient session was cleared. This message is stored for the old session; contact the current session or its bound task."
 	}
@@ -485,19 +551,54 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 	if identity.Scope == "shared" {
 		receipt.Status = "shared_stored"
 	}
+	if c.Action == "retire" {
+		receipt.Status = "retired"
+	}
 	if c.Action == "ack" {
 		receipt.Status = "acknowledged"
 	}
-	body, _ := json.Marshal(event)
-	if len(body) > 40<<10 {
-		return empty, errors.New("event exceeds 40 KiB")
+	client := ""
+	if c.Action == "ack" && identity.Scope == "machine" {
+		client = previous.Agent
 	}
-	rb, _ := json.Marshal(receipt)
-	if _, err = tx.ExecContext(ctx, "UPDATE messages SET body=?,receipt=? WHERE sequence=?", string(body), string(rb), seq); err != nil {
+	receipt, err = storeDelivery(ctx, tx, m.ID, c, hash, receipt, client, now)
+	if err != nil {
 		return empty, err
+	}
+	for i := 1; i < len(resourceTasks); i++ {
+		copy := c
+		copy.ToTask = resourceTasks[i]
+		// Internal request keys cannot collide with accepted caller identifiers.
+		copy.RequestID = fmt.Sprintf("%s:%d", receipt.ID, i)
+		if _, err = storeDelivery(ctx, tx, m.ID, copy, hash, receipt, "", now); err != nil {
+			return empty, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return empty, err
+	}
+	return receipt, nil
+}
+
+func storeDelivery(ctx context.Context, tx *sql.Tx, actor string, c BrokerCommand, hash string, receipt BrokerReceipt, agent string, now time.Time) (BrokerReceipt, error) {
+	id := receipt.BrokerID + "-" + randomID()
+	result, err := tx.ExecContext(ctx, "INSERT INTO messages(id,actor,request_id,digest,body,receipt) VALUES(?,?,?,?,?,?)", id, actor, c.RequestID, hash, "", " ")
+	if err != nil {
+		return BrokerReceipt{}, err
+	}
+	seq, err := result.LastInsertId()
+	if err != nil {
+		return BrokerReceipt{}, err
+	}
+	event := BrokerEvent{Sequence: seq, ID: id, Actor: actor, At: now, Command: c, Client: agent}
+	receipt.ID, receipt.Sequence = id, seq
+	body, _ := json.Marshal(event)
+	if len(body) > 40<<10 {
+		return BrokerReceipt{}, errors.New("event exceeds 40 KiB")
+	}
+	rb, _ := json.Marshal(receipt)
+	if _, err = tx.ExecContext(ctx, "UPDATE messages SET body=?,receipt=? WHERE sequence=?", string(body), string(rb), seq); err != nil {
+		return BrokerReceipt{}, err
 	}
 	return receipt, nil
 }
@@ -506,6 +607,9 @@ func (s *Store) BrokerExecute(ctx context.Context, token string, c BrokerCommand
 // Waiting holds no transaction/connection, so writers and other processes proceed.
 // Timed rechecks also see commits from another process; no in-memory wakeup is authority.
 func (s *Store) BrokerPull(ctx context.Context, token string, q BrokerQuery) (BrokerFeed, error) {
+	if q.Resource != "" && (!safeID(q.Resource) || s.brokerScope != "machine" || q.Inbox != "" || q.After != 0 || q.WaitSeconds != 0 || q.WatchSession != "" || q.ReplyTo != "") {
+		return BrokerFeed{}, errors.New("resource lookup requires a local snapshot and valid resource ID")
+	}
 	if q.Inbox != "" {
 		if (s.brokerScope != "machine" && q.Inbox != "deliveries") || q.ReplyTo != "" || q.WatchSession != "" {
 			return BrokerFeed{}, errors.New("unsupported inbox scope or incompatible reply/session filter")
@@ -648,6 +752,10 @@ func (s *Store) brokerSnapshot(ctx context.Context, token string, q BrokerQuery)
 	if q.After > high || q.TaskAckAfter > high || q.SessionAckAfter > high {
 		return out, errors.New("cursor exceeds broker history; check broker identity")
 	}
+	if q.Resource != "" {
+		out.Resource, err = readResource(ctx, tx, q.Resource)
+		return out, err
+	}
 	if q.Inbox != "" && own.Cleared {
 		return out, ErrClearedSession
 	}
@@ -683,7 +791,25 @@ func (s *Store) brokerSnapshot(ctx context.Context, token string, q BrokerQuery)
                     AND sequence>CASE WHEN json_extract(body,'$.command.to_task') IS NOT NULL THEN ? ELSE ? END))`
 			args = []any{q.After, high, q.TaskID, q.SessionID, q.SessionID, q.TaskAckAfter, q.SessionAckAfter}
 		}
+		query += " AND " + unretiredSQL("messages")
+		if (q.Inbox == "notification" || q.Inbox == "deliveries") && identity.Scope == "machine" {
+			// Preserve the directed task backlog. Broadcasts and receipts pre-dating
+			// this binding belong to the historical feed.
+			query += ` AND (sequence>=? OR (json_extract(body,'$.command.action')='message' AND (json_extract(body,'$.command.to_session') IS NOT NULL OR json_extract(body,'$.command.to_task') IS NOT NULL))) AND (json_extract(body,'$.command.action')!='message' OR NOT EXISTS (
+                SELECT 1 FROM messages a WHERE ` + ackFilter + ` AND json_extract(a.body,'$.command.reply_to')=messages.id
+                AND (json_extract(messages.body,'$.command.to_task') IS NOT NULL OR json_extract(messages.body,'$.command.to_session') IS NOT NULL
+                     OR json_extract(a.body,'$.command.session_id')=?)))`
+			args = append(args, own.BindingSequence, q.SessionID)
+		}
 		if q.Inbox == "notification" {
+			// Send task hints to the newest live binding. A predecessor heartbeat
+			// cannot take the task back. Manual reads and direct routes stay available.
+			query += ` AND (json_extract(body,'$.command.to_task') IS NULL OR NOT EXISTS (
+                SELECT 1 FROM sessions s WHERE json_extract(s.body,'$.task_id')=?
+                AND json_extract(s.body,'$.state')='active'
+                AND julianday(json_extract(s.body,'$.valid_until'))>julianday(?)
+                AND json_extract(s.body,'$.binding_sequence')>?))`
+			args = append(args, q.TaskID, out.ObservedAt.UTC().Format(time.RFC3339Nano), own.BindingSequence)
 			limit = 1
 		}
 	} else {

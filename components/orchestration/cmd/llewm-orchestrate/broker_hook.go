@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -49,10 +50,15 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 		return errors.New("hook envelope too large")
 	}
 	var event struct {
-		SessionID string `json:"session_id"`
-		Name      string `json:"hook_event_name"`
-		Reason    string `json:"reason"`
-		Source    string `json:"source"`
+		SessionID  string          `json:"session_id"`
+		Name       string          `json:"hook_event_name"`
+		Reason     string          `json:"reason"`
+		Source     string          `json:"source"`
+		ToolName   string          `json:"tool_name"`
+		Input      json.RawMessage `json:"tool_input"`
+		Error      string          `json:"error"`
+		Result     json.RawMessage `json:"tool_response"`
+		ToolResult json.RawMessage `json:"tool_result"`
 	}
 	if err = json.Unmarshal(body, &event); err != nil {
 		return errors.New("invalid hook envelope")
@@ -125,6 +131,27 @@ func brokerHook(ctx context.Context, endpoint, tokenPath, agent, task, state, cu
 			return nil
 		}
 		return err
+	}
+	if receipt.ConditionalBinding && receipt.TaskID == "" && c.KeepTask && (c.Resume || (event.Name == "PostToolUse" && isTaskWrite(event.ToolName))) {
+		// Cap optional discovery so a slow Continuity lookup cannot starve delivery.
+		lookup, cancelLookup := context.WithTimeout(ctx, 1500*time.Millisecond)
+		binding := ""
+		if c.Resume {
+			binding = continuityBinding(lookup, event.SessionID)
+		} else if event.Error == "" {
+			binding = writtenTask(event.Input, event.Result, event.ToolResult)
+		}
+		cancelLookup()
+		if binding != "" {
+			bind := c
+			bind.BindIfUnset = binding
+			bind.RequestID += "-bind"
+			bind.Resume = false
+			bind.ClientLifecycle = ""
+			if err = request("/v1/broker/commands", bind, &receipt); err != nil {
+				return err
+			}
+		}
 	}
 	// SessionEnd emits no hint. Leave unread notification history for a resume.
 	if event.Name == "SessionEnd" {
@@ -246,4 +273,64 @@ func samePath(a, b string) bool {
 	left, err := filepath.Abs(a)
 	right, otherErr := filepath.Abs(b)
 	return err == nil && otherErr == nil && left == right
+}
+
+func isTaskWrite(tool string) bool {
+	for _, name := range []string{"continuity_checkpoint", "continuity_narrative_record", "continuity_track_plan_record"} {
+		if tool == name || strings.HasSuffix(tool, "__"+name) {
+			return true
+		}
+	}
+	return false
+}
+
+// Accept an explicit task only after an observed successful, non-preview tool
+// write. Decode the small routing fields only. Never retain raw tool inputs.
+func writtenTask(input json.RawMessage, results ...json.RawMessage) string {
+	var in struct {
+		TaskID string `json:"task_id"`
+		DryRun bool   `json:"dry_run"`
+		Status string `json:"status"`
+	}
+	if json.Unmarshal(input, &in) != nil || in.DryRun || in.Status == "completed" || !coordination.ValidBrokerID(in.TaskID) {
+		return ""
+	}
+	for _, result := range results {
+		var out struct {
+			IsError bool            `json:"isError"`
+			Error   json.RawMessage `json:"error"`
+		}
+		if len(result) > 0 && string(result) != "null" && json.Unmarshal(result, &out) == nil && !out.IsError && len(out.Error) == 0 {
+			return in.TaskID
+		}
+	}
+	return ""
+}
+
+// Resolve through the public Continuity CLI. A standalone broker or an older
+// installation keeps manual binding. No host-supplied command is executed.
+func continuityBinding(ctx context.Context, session string) string {
+	if !coordination.ValidBrokerID(session) {
+		return ""
+	}
+
+	cmd := exec.CommandContext(ctx, "llewm", "bootstrap", "--routing-session", session, "--output", "json")
+	raw, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	var packet struct {
+		Choice struct {
+			Rule           string `json:"rule"`
+			RecentPresence string `json:"recent_presence"`
+		} `json:"choice"`
+		Checkpoint struct {
+			TaskID string `json:"task_id"`
+			Status string `json:"status"`
+		} `json:"checkpoint"`
+	}
+	if json.Unmarshal(raw, &packet) != nil || packet.Checkpoint.Status != "in_progress" || packet.Choice.Rule == "" || packet.Choice.Rule == "ambiguous" || packet.Choice.RecentPresence != "" || !coordination.ValidBrokerID(packet.Checkpoint.TaskID) {
+		return ""
+	}
+	return packet.Checkpoint.TaskID
 }

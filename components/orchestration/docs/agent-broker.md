@@ -129,6 +129,8 @@ The adapter exposes these tools.
 | `broker_info` | Read broker ID, project, machine and `scope: machine` |
 | `broker_state` | Publish `active`/`ended`, TTL, concise scope and refs for this configured session |
 | `broker_send` | Store a broadcast, session/task-addressed message or correlated reply |
+| `broker_resource` | Declare a task dependency, hold a resource with status and lease expiry, or release it |
+| `broker_retire` | Retire one obsolete message or acknowledgment by exact ID and reason |
 | `broker_ack` | Explicitly acknowledge a message by `reply_to` |
 | `broker_inbox` | Read incoming messages and acknowledgments, starting with `{}`. Continue with `broker_id` and `after` from the returned `broker.id` and `next_after`. Requires a broker advertising `delivery_inbox`. |
 | `broker_pull` | Read from a cursor, or wait up to 20 seconds for relevant changes |
@@ -191,6 +193,16 @@ Messages supply context and requests, not permission. An agent must apply its
 current instructions and authorization before acting. Publishing does not launch
 an agent, interrupt a client, modify task selection or change reviewed assignments.
 
+## Retiring a message
+
+Use `broker_retire` with the exact event ID in `reply_to`, a fresh `request_id`, and a reason in `text`. From the CLI, use the same fields in a `broker-request` command with `action: retire`. The originating engineer or an addressed session or task can retire a delivery. For a broadcast the originating engineer makes that decision. The activity history retains the reason and the original event. Retirement suppresses delivery after restart or cursor reset. Retiring a message also suppresses its acknowledgment notifications and prevents further replies. Retiring an acknowledgment affects only that receipt.
+
+## Sharing a resource across tasks
+
+Use `broker_resource` with `request_id`, `resource` and `operation`. Each task uses `declare` once to receive notices across session changes, and `undeclare` when finished. A task can `hold` a resource with `ttl_seconds` (30–86400) and a short status in `text`. Another task can acquire it after release or expiry. Read `broker_pull` with `{"resource":"build-host"}` for the holder, expiry, last status and declared tasks.
+
+Send `broker_send` with `to_resource`, `text` and a request ID. The broker stores one addressed message per distinct declared task and current holder in one transaction. A retry with identical input returns the original receipt. Each task acknowledges or retires its own copy independently. Membership changes apply to subsequent sends.
+
 ## Task inbox and cross-client handoff
 
 On the same local broker, Claude Code, Codex and other clients use their own
@@ -198,7 +210,7 @@ session IDs and the same stable task ID. In a fresh client:
 
 1. Recover the Continuity checkpoint using `llewm bootstrap --task-id TASK`
    or `continuity_bootstrap` with that task ID. Read the unfinished action.
-2. Publish active `broker_state` with `task_id: TASK`. With the local adapter,
+2. A dynamic hook uses the unambiguous in-progress Continuity task on SessionStart and can bind an unbound session after a successful task-scoped MCP write. An existing binding takes precedence. For manual binding, publish active `broker_state` with `task_id: TASK`. With the local adapter,
    `broker_pull` with `{"inbox":"pending","after":0}` reads unacknowledged
    messages addressed to this session or its bound task. The same JSON works
    with `broker-pull` when you add your own `session_id`. Omit command-only
@@ -312,6 +324,8 @@ bind the intended task first, then use the command in **Task inbox and
 cross-client handoff** with the new session ID. Add `--takeover` only when
 intentionally replacing the current listener.
 
+New sessions receive pending directed task messages even when the messages predate binding. Hooks send task notifications to the newest live binding. Fresh bindings skip historical broadcasts and acknowledgment notifications. Acknowledged messages remain available in the acknowledged inbox. CLI and MCP sends and acknowledgments accept an optional agent label and task ID. The registered session determines attribution and any supplied task must match its binding.
+
 The notification cursor advances only after successful output. SessionEnd
 publishes its state without consuming unread notification history.
 The hook has a three-second budget covering lock acquisition and requests. All
@@ -329,7 +343,7 @@ deployment qualification check; automated tests exercise the envelope contract.
 CLI users and custom wrappers can instead use `broker-info`, `broker-request
 --file COMMAND.json`, and `broker-pull --file QUERY.json`, each with endpoint and
 token-file flags. The command JSON is the MCP mutation's fields plus
-`schema_version: 1`, `action: state|message|ack`, `session_id` and optional `task_id`.
+`schema_version: 1`, `action: state|message|ack|retire|resource`, `session_id` and optional `task_id`.
 State uses `agent`, `state`, `ttl_seconds`, `text`, `refs`, optional `keep_task`
 (without `task_id`) and optional `resume` (active state only). Pull JSON uses
 `session_id`, optional `task_id`, `after`, optional `broker_id`, `reply_to`,
