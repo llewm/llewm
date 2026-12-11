@@ -113,3 +113,8 @@ lease's safety deadline; stop protected writes if renewal fails. Never invent a
 token, silently drop expired credentials, or acquire unrelated scopes. An
 intentionally unleased write omits all three fields and remains subject to the
 scope's policy.
+
+A local-only project supports a restart handoff as soon as the client session is observed.
+Save the in-progress checkpoint with the session ID and restart flag, then read it back with
+`llewm checkpoint show CHECKPOINT_ID`. If the session is unobserved, save an ordinary
+checkpoint and use `llewm bootstrap --task-id TASK_ID` after restart to recover it explicitly.

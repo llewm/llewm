@@ -104,3 +104,8 @@ passed and remaining user action. Include a checkpoint reference only when proje
 trial/adoption recovery belongs to the requested path. If no project exists yet,
 retain an installation receipt outside project state for later resource capture.
 Keep native platform or client qualifications limited to the versions and environments actually observed.
+
+A local-only project supports a restart handoff as soon as the client session is observed.
+Save the in-progress checkpoint with the session ID and restart flag, then read it back with
+`llewm checkpoint show CHECKPOINT_ID`. If the session is unobserved, save an ordinary
+checkpoint and use `llewm bootstrap --task-id TASK_ID` after restart to recover it explicitly.

@@ -3,7 +3,7 @@ During trial AND adoption onboarding, populate a useful project model by default
 1. Identify authoritative instructions, roadmap/plan and current-work docs from
    root guidance and explicit references. Select a bounded set; do not scan the
    whole repository or reconstruct history from every commit.
-2. Follow `docs/prose-import.md`. Run `llewm import-prose --sources PATHS` to
+2. Follow `llewm guide prose-import`. Run `llewm import-prose --sources PATHS` to
    obtain redacted text and original source hashes. Follow `next_cursor` with
    the same ordered `--sources` and `--cursor` until `complete` is true. Large
    documents are chunked in memory by default: read all chunks, combining split

@@ -25,7 +25,7 @@ The onboarding agent interprets these documents into a version-1 import bundle.
 With --file, validate and preview the entire bundle; --apply commits it atomically.
 Inferred plans follow existing review policy. This command edits no project docs,
 calls no model, enables no sync and grants no permission to execute imported work.
-See docs/prose-import.md for the bundle format and review/reconciliation workflow.`,
+Run llewm guide prose-import for the version-1 example, item statuses and review workflow.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if (len(paths) > 0) == (file != "") || (apply && file == "") || (cursor != "" && len(paths) == 0) {

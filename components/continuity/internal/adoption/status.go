@@ -13,6 +13,7 @@ type Status struct {
 	Entry           string `json:"adoption_entry,omitempty"`
 	ConfirmedAt     string `json:"adoption_confirmed_at,omitempty"`
 	GuidanceNotice  string `json:"guidance_notice"`
+	CLIFallback     string `json:"cli_fallback,omitempty"`
 	GuidanceState   string `json:"guidance_state"`
 	HookMode        string `json:"hook_mode"`
 	AdoptionState   string `json:"adoption_state"`
@@ -28,7 +29,7 @@ func Inspect(root, dir, mode string) (Status, error) {
 		return Status{}, err
 	}
 	result := Status{HookMode: mode, AdoptionState: s.Phase(), EffectiveHooks: "full", SessionRecovery: "enabled", LiveClient: "not_verified"}
-	result.GuidanceState, result.GuidanceNotice = s.GuidanceStatus(root)
+	result.GuidanceState, result.GuidanceNotice, result.CLIFallback = s.guidanceStatus(root, true)
 	if s.Phase() == "adopted" {
 		for _, transition := range s.History {
 			if transition.State == "adopted" {
@@ -65,21 +66,39 @@ func (s Status) DisplayState() string {
 
 // GuidanceStatus reports drift without treating an old workflow as current instructions.
 func (s *State) GuidanceStatus(root string) (string, string) {
+	state, notice, _ := s.guidanceStatus(root, false)
+	return state, notice
+}
+
+func (s *State) guidanceStatus(root string, checkFallback bool) (string, string, string) {
 	if s.Phase() != "adopted" {
-		return "unreviewed", "no recorded guidance review"
+		return "unreviewed", "no recorded guidance review", ""
 	}
 	g := s.History[len(s.History)-1].Guidance
 	if g == nil {
-		return "unreviewed", "adopted; record the project workflow with llewm adopt --guidance and --workflow"
+		return "unreviewed", "adopted; record the project workflow with llewm adopt --guidance and --workflow", ""
 	}
 	var paths []string
 	for _, f := range g.Sources {
 		paths = append(paths, f.Path)
 	}
-	current, err := Snapshot(root, paths, false)
+	current, err := Snapshot(root, paths, checkFallback)
 	sources := strings.Join(paths, ", ")
-	if err != nil || !reflect.DeepEqual(current, g.Sources) {
-		return "changed", "review changes to " + sources + " before relying on the saved workflow"
+	fallback := ""
+	if checkFallback && err == nil {
+		checkpointCommand, decisionCommand := false, false
+		for i, source := range current {
+			checkpointCommand = checkpointCommand || strings.Contains(source.Text, "llewm checkpoint create")
+			decisionCommand = decisionCommand || strings.Contains(source.Text, "llewm decision")
+			current[i].Text = "" // The saved receipt contains only paths and hashes.
+		}
+		fallback = "commands not found in reviewed guidance"
+		if checkpointCommand && decisionCommand {
+			fallback = "commands present in reviewed guidance"
+		}
 	}
-	return "reviewed", g.Workflow + " (reviewed sources: " + sources + ")"
+	if err != nil || !reflect.DeepEqual(current, g.Sources) {
+		return "changed", "review changes to " + sources + " before relying on the saved workflow", ""
+	}
+	return "reviewed", g.Workflow + " (reviewed sources: " + sources + ")", fallback
 }

@@ -137,7 +137,7 @@ func (a *App) SaveCheckpoint(ctx context.Context, candidate checkpoint.Checkpoin
 func (a *App) MarkRestartResume(ctx context.Context, candidate *checkpoint.Checkpoint) error {
 	instance, client := restartScope(ctx, a.DB, a.ProjectID, candidate.SessionID)
 	if instance == "" || client == "" {
-		return fmt.Errorf("restart handoff requires a locally observed client session and project instance")
+		return fmt.Errorf("restart handoff requires a locally observed client session; for explicit recovery save without resume_after_restart and use llewm bootstrap --task-id TASK_ID after restart")
 	}
 	candidate.RestartResume = &checkpoint.RestartResume{InstanceID: instance, Client: client}
 	return nil

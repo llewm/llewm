@@ -1,6 +1,5 @@
 For requested project configuration, establish topology before initializing:
-read `docs/onboarding.md#choose-the-project-topology` and its repository-topology
-link. Support a single repository/monorepo, owner-resolved worktree/submodule,
+read `llewm guide onboarding` (section choose the project topology) for repository and workspace selection. Support a single repository/monorepo, owner-resolved worktree/submodule,
 unified workspace or federated member projects. A workspace folder need not be a
 Git repository. Preview membership with `workspace init --mode MODE`; establish
 shared versus independent store ownership before `--write`. Immediate-child
@@ -15,7 +14,7 @@ Do not turn audit-only setup into a trial/adoption or full plugin installation.
 Apply the remaining steps only to the selected project path, not installation-only.
 
 Before creating project state inside a Git working tree for ANY starting path,
-follow the canonical Git exclusion policy in `docs/project-layout.md#keep-local-state-out-of-git`. From
+follow the canonical Git exclusion policy in `llewm guide project-layout` (section keep local state out of git). From
 the confirmed Git root, check `git check-ignore --no-index -q -- .llewm/` and
 `git ls-files -- .llewm`. Require successful whole-directory exclusion and no
 tracked state. If protection is missing, default to adding `/.llewm/` to the root

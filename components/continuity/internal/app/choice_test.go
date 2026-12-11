@@ -56,10 +56,6 @@ func TestRestartHandoffPersistsAndClearsAtNextTip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.ExecContext(ctx, `INSERT INTO project_memory_identities(project_id,lineage_id,instance_id,association_source,authority,associated_at,schema_version) VALUES (?, 'lineage','device','generated','caller_asserted','2026-01-01T00:00:00Z',1)`, id)
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, s := range []struct{ id, client string }{{"old", "codex"}, {"new", "codex"}, {"other-client", "claude-code"}} {
 		_, err = db.ExecContext(ctx, `INSERT INTO sessions(id,project_id,client,started_at,status) VALUES (?,?,?,'2026-01-01T00:00:00Z','active')`, s.id, id, s.client)
 		if err != nil {
@@ -85,6 +81,17 @@ func TestRestartHandoffPersistsAndClearsAtNextTip(t *testing.T) {
 	}
 	if got := selectFor("new"); got == nil || got.Rule != bootstrap.RuleRestart || got.Selection.TaskID != "restart" {
 		t.Fatalf("matching client: %+v", got)
+	}
+	_, err = db.ExecContext(ctx, `INSERT INTO project_memory_identities(project_id,lineage_id,instance_id,association_source,authority,associated_at,schema_version) VALUES (?, 'lineage','device','generated','caller_asserted','2026-01-01T00:00:00Z',1)`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := selectFor("new"); got == nil || got.Rule != bootstrap.RuleRestart {
+		t.Fatalf("local handoff lost after identity setup: %+v", got)
+	}
+	synced := value
+	if err := a.MarkRestartResume(ctx, &synced); err != nil || synced.RestartResume.InstanceID != "device" {
+		t.Fatalf("expected existing memory instance, got %+v (%v)", synced.RestartResume, err)
 	}
 	if got := selectFor("other-client"); got == nil || got.Rule != bootstrap.RuleAmbiguous {
 		t.Fatalf("other client: %+v", got)

@@ -53,11 +53,12 @@ type OtherTask struct {
 // ChooseContext is what Choose knows about the session beyond tips and presence.
 type ChooseContext struct {
 	// SessionTask is the task this session last checkpointed, if any.
-	SessionTask     string
-	LocalTask       string
-	RestartInstance string
-	RestartClient   string
-	Now             time.Time
+	SessionTask          string
+	LocalTask            string
+	RestartInstance      string
+	LocalRestartInstance string
+	RestartClient        string
+	Now                  time.Time
 	// Closed reports whether a task's lineage is closed; nil means none are.
 	Closed func(taskID string) bool
 	// PresentByOthers names an unexpired observation from another session.
@@ -100,7 +101,12 @@ func Choose(tips []checkpoint.TaskTip, present []string, current []checkpoint.Co
 	var restart []checkpoint.TaskTip
 	if context.RestartInstance != "" && context.RestartClient != "" {
 		for _, tip := range tips {
-			if tip.Status == "in_progress" && unfinished(tip) && tip.RestartResume != nil && tip.RestartResume.InstanceID == context.RestartInstance && tip.RestartResume.Client == context.RestartClient {
+			marker := tip.RestartResume
+			if marker == nil || marker.Client != context.RestartClient || marker.InstanceID == "" {
+				continue
+			}
+			sameStore := marker.InstanceID == context.RestartInstance || marker.InstanceID == context.LocalRestartInstance
+			if sameStore && tip.Status == "in_progress" && unfinished(tip) {
 				restart = append(restart, tip)
 			}
 		}

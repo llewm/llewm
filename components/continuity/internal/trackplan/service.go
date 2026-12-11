@@ -287,6 +287,8 @@ func (service Service) AppendPlanTx(ctx context.Context, tx *sql.Tx, value Plan)
 	return value, nil
 }
 
+var itemStatuses = []string{"pending", "ready", "active", "blocked", "completed", "superseded"}
+
 func validateItems(items []Item) error {
 	ids := map[string]bool{}
 	positions := map[int]bool{}
@@ -317,8 +319,8 @@ func validateItems(items []Item) error {
 		if err != nil {
 			return err
 		}
-		if !oneOf(item.Status, "pending", "ready", "active", "blocked", "completed", "superseded") {
-			return fmt.Errorf("unsupported item status %q", item.Status)
+		if !oneOf(item.Status, itemStatuses...) {
+			return fmt.Errorf("unsupported item status %q (choose from %s)", item.Status, strings.Join(itemStatuses, ", "))
 		}
 		if item.Position < 0 || positions[item.Position] {
 			return fmt.Errorf("item positions must be unique and nonnegative")

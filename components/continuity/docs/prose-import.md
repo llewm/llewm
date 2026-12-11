@@ -94,7 +94,8 @@ example needs its source hash and actual model identity filled from the snapshot
 
 `section` is an exact heading or short excerpt present in the redacted source.
 Each track selects a source in `sources`; all listed source hashes must still
-match. Use item statuses explicitly supported by the source; unknown is `pending`
+match. Valid item statuses are `pending`, `ready`, `active`, `blocked`, `completed` and
+`superseded`. Use the status supported by the source. Unknown is `pending`
 with an explanation in the summary. Normal item hierarchy/dependencies and
 evidence fields follow [track plans](track-continuity.md). Bundles are limited
 to 512 KiB and 32 tracks, with the existing 100-item limit per plan.

@@ -85,10 +85,6 @@ func chooseTask(ctx context.Context, db *sql.DB, repositories project.Repositori
 			return nil
 		}
 		instance, client := restartScope(ctx, db, projectID, sessionID)
-		// Local client history is available even without a sync identity.
-		if client == "" && sessionID != "" {
-			_ = db.QueryRowContext(ctx, `SELECT client FROM sessions WHERE project_id=? AND id=?`, projectID, sessionID).Scan(&client)
-		}
 		presentByOthers := map[string]string{}
 		otherSession := presenceReport.Truncated
 		for _, value := range presenceReport.Presence {
@@ -103,7 +99,7 @@ func chooseTask(ctx context.Context, db *sql.DB, repositories project.Repositori
 		if client != "" && !otherSession {
 			localTask = lastLocalClientTask(ctx, db, projectID, client, sessionID, now.Add(-bootstrap.ContentionWindow))
 		}
-		choice = bootstrap.Choose(tips, present, current, bootstrap.ChooseContext{SessionTask: sessionTask, LocalTask: localTask, RestartInstance: instance, RestartClient: client, Now: now, Closed: closed, PresentByOthers: func(taskID string) string { return presentByOthers[taskID] }})
+		choice = bootstrap.Choose(tips, present, current, bootstrap.ChooseContext{SessionTask: sessionTask, LocalTask: localTask, RestartInstance: instance, LocalRestartInstance: localRestartScope(projectID), RestartClient: client, Now: now, Closed: closed, PresentByOthers: func(taskID string) string { return presentByOthers[taskID] }})
 		if choice.Rule == bootstrap.RuleAmbiguous {
 			return &choice
 		}
@@ -137,12 +133,17 @@ func lastLocalClientTask(ctx context.Context, db *sql.DB, projectID, client, cur
 
 // restartScope requires a locally observed session and the local instance.
 // Neither a missing session nor an imported checkpoint establishes affinity.
+// Local handoff markers stay in the project database and are omitted from portable history.
+func localRestartScope(projectID string) string { return "local:" + projectID }
+
 func restartScope(ctx context.Context, db *sql.DB, projectID, sessionID string) (string, string) {
 	if sessionID == "" {
 		return "", ""
 	}
 	var instance, client string
-	err := db.QueryRowContext(ctx, `SELECT i.instance_id, s.client FROM project_memory_identities i JOIN sessions s ON s.project_id=i.project_id WHERE i.project_id=? AND s.id=?`, projectID, sessionID).Scan(&instance, &client)
+	err := db.QueryRowContext(ctx, `SELECT COALESCE(i.instance_id, ?), s.client FROM sessions s
+ LEFT JOIN project_memory_identities i ON i.project_id=s.project_id
+ WHERE s.project_id=? AND s.id=?`, localRestartScope(projectID), projectID, sessionID).Scan(&instance, &client)
 	if err != nil {
 		return "", ""
 	}

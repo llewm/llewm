@@ -244,7 +244,7 @@ func TestProseImportRollsBackWholeBatchOnInvalidPlan(t *testing.T) {
 	second.PlanID = "second-plan"
 	second.Items = []trackplan.Item{{ID: "broken", Title: "Broken", Status: "made-up"}}
 	b.Tracks = append(b.Tracks, second)
-	requireCLIError(t, "unsupported item status", "import-prose", "--file", writeJSONFile(t, b), "--apply")
+	requireCLIError(t, "choose from pending, ready, active, blocked, completed, superseded", "import-prose", "--file", writeJSONFile(t, b), "--apply")
 	a, err := app.Open(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
@@ -437,6 +437,9 @@ func TestDirectAndEstablishedAdoptionReview(t *testing.T) {
 			if err != nil || len(s.History) != 2 || s.History[0].Entry != entry {
 				t.Fatal(s, err)
 			}
+			if out := runCLI(t, "", "doctor"); !strings.Contains(out, "commands not found in reviewed guidance") {
+				t.Fatal(out)
+			}
 			for _, command := range [][]string{{"doctor"}, {"bootstrap"}} {
 				if out := runCLI(t, "", command...); !strings.Contains(out, "Keep decisions in Llewm") {
 					t.Fatal(out)
@@ -449,5 +452,15 @@ func TestDirectAndEstablishedAdoptionReview(t *testing.T) {
 				t.Fatal(out)
 			}
 		})
+	}
+}
+
+func TestInstalledImportGuide(t *testing.T) {
+	t.Chdir(t.TempDir())
+	guide := runCLI(t, "", "guide", "prose-import")
+	for _, required := range []string{`"expected_node_revision": 0`, `"version": 1`, "superseded"} {
+		if !strings.Contains(guide, required) {
+			t.Fatalf("installed guide missing %q", required)
+		}
 	}
 }

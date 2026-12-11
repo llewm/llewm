@@ -1,5 +1,5 @@
 For a new install joining an existing project, choose existing shared-folder
-History sync (`docs/shared-folder-history.md`), LAN bundles (`docs/lan-history.md`),
+History sync (`llewm guide shared-folder-history`), LAN bundles (`llewm guide lan-history`),
 or configured Git History sync before trial/prose adoption. Install the executable,
 receive and inspect the selected history, and explicitly join its lineage with
 `llewm sync init --lineage LINEAGE` without a remote when using bundles. Ordinary

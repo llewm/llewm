@@ -7,7 +7,7 @@
       ],
       "env": {
         "LLEWM_PLUGIN_CLIENT": "codex",
-        "LLEWM_PLUGIN_VERSION": "0.1.55"
+        "LLEWM_PLUGIN_VERSION": "0.1.56"
       },
       "env_vars": [
         "CODEX_HOME"

@@ -264,6 +264,11 @@ only to expose a suspicious mismatch for human or agent review.
 
 Before asking the user to restart a client with pending work, save its in-progress restart handoff and verify the checkpoint receipt. Include the session ID and the concrete action to resume.
 
+A local-only project supports a restart handoff as soon as the client session is observed.
+Save the in-progress checkpoint with the session ID and restart flag, then read it back with
+`llewm checkpoint show CHECKPOINT_ID`. If the session is unobserved, save an ordinary
+checkpoint and use `llewm bootstrap --task-id TASK_ID` after restart to recover it explicitly.
+
 An in-progress restart handoff may explicitly set `resume_after_restart` in MCP
 or `--resume-after-restart` in the CLI, with an observed client session. The
 checkpoint records the local instance and client; a fresh session of that client

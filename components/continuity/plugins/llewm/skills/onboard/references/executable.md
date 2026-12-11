@@ -7,18 +7,18 @@ Preserve explicit component pins and package ownership. Installing a binary does
 not enable a broker or authorize credential, listener, trust, or permission changes.
 Continuity-only and audit-only setups do not require orchestration.
 
-Follow `docs/onboarding.md#agent-workflow` from the selected source revision.
+Follow `llewm guide onboarding` (section agent workflow) from the selected source revision.
 First handle executable installation/update in the actual client environment;
 no project, Git root, adoption choice or project checkpoint is required for an
 installation-only request. Reuse the existing install method, path, pinned source
-and owner; user-directory examples are not required paths. Follow `docs/updates.md`
+and owner; user-directory examples are not required paths. Follow `llewm guide updates`
 for existing installations, including affected-store backups/migrations and active
 client checks. If no project is available, finish installation and leave project
 configuration pending. Do not create a repository or dummy project.
 
 Ordinary end-user installs and updates, including source builds, skip development
 tests, vet and formatting checks by default. Use upstream evidence through
-`docs/updates.md#upstream-verification-evidence` for the exact commit and tested
+`llewm guide updates` (section upstream verification evidence) for the exact commit and tested
 OS/architecture. Missing, pending, failed or unavailable evidence is not a pass
 and must never trigger local tests implicitly. Run development checks only for
 development work or an explicit local-testing request. Keep local executable/PATH,

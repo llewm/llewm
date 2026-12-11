@@ -70,6 +70,8 @@ lifecycle supersession for retired handoffs, preserving history and pointing to
 the review. Never silently complete another active writer's task. Keep substantive
 unfinished scope open even if its installation is finished.
 
+If a later session ran without Llewm, identify same-project sessions newer than the checkpoint. When transcript review is authorized, check typed user turns and question-dialog results (including Claude AskUserQuestion and Codex request_user_input). Cite the session and confirm ambiguous answers before recording a decision.
+
 If no checkpoint exists, ask which work to resume. If the task is completed with
 nothing left to do, report that. For blocked or paused work, establish whether the
 recorded obstacle still applies before proceeding.
