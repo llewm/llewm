@@ -65,6 +65,31 @@ func Workspaces(root string) (WorkspaceSet, error) {
 	return groups, nil
 }
 
+// ResolveProspectivePath returns an absolute path with existing symlinks resolved.
+// Missing descendants are preserved. An existing but unresolvable link is an error.
+func ResolveProspectivePath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	current, suffix := abs, ""
+	for {
+		resolved, err := filepath.EvalSymlinks(current)
+		if err == nil {
+			return filepath.Join(resolved, suffix), nil
+		}
+		if _, statErr := os.Lstat(current); statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
+			return "", fmt.Errorf("cannot resolve storage path")
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return "", err
+		}
+		suffix = filepath.Join(filepath.Base(current), suffix)
+		current = parent
+	}
+}
+
 func checkGroup(groups []Workspace, w Workspace) error {
 	if w.Key != "" {
 		if !workspaceKey.MatchString(w.Key) || !filepath.IsLocal(w.Key+".toml") {
@@ -85,15 +110,25 @@ func checkGroup(groups []Workspace, w Workspace) error {
 	// Check canonical member paths as well as the spelling in the TOML so an
 	// alias cannot place the same checkout in two groups.
 	if w.Key != "" {
-		root := canonicalPath(w.Root)
+		root, err := ResolveProspectivePath(w.Root)
+		if err != nil {
+			return err
+		}
 		var prior []string
 		for _, group := range groups {
 			for _, m := range group.Members {
-				prior = append(prior, canonicalPath(group.MemberRoot(m)))
+				path, err := ResolveProspectivePath(group.MemberRoot(m))
+				if err != nil {
+					return err
+				}
+				prior = append(prior, path)
 			}
 		}
 		for _, m := range w.Members {
-			path := canonicalPath(w.MemberRoot(m))
+			path, err := ResolveProspectivePath(w.MemberRoot(m))
+			if err != nil {
+				return err
+			}
 			if !within(path, root) {
 				return fmt.Errorf("member %q must be inside %s", m.Path, root)
 			}

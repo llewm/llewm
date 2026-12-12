@@ -23,6 +23,8 @@ type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("output unavailable") }
 func TestBrokerCLIAndHookCycle(t *testing.T) {
+	// This broker fixture has no Continuity task resolver.
+	t.Setenv("PATH", t.TempDir())
 	dir := filepath.Join(t.TempDir(), "private")
 	db := filepath.Join(dir, "broker.db")
 	tokenPath := filepath.Join(dir, "engineer.token")
@@ -264,6 +266,8 @@ func TestBrokerCLIAndHookCycle(t *testing.T) {
 }
 
 func TestBrokerHookPreservesTaskAndSerializesEndResume(t *testing.T) {
+	// This broker fixture has no Continuity task resolver.
+	t.Setenv("PATH", t.TempDir())
 	dir := filepath.Join(t.TempDir(), "private")
 	db, tokenPath := filepath.Join(dir, "broker.db"), filepath.Join(dir, "token")
 	for _, args := range [][]string{{"broker-init", "--db", db, "--project", "project", "--machine", "machine"}, {"broker-member", "--db", db, "--id", "engineer", "--permissions", "work", "--token-file", tokenPath}} {

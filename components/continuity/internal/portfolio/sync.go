@@ -438,33 +438,8 @@ func ValidateStorage(c Catalog, d Destination, cfg config.Config, p Project) err
 	return separate(path, protected...)
 }
 
-// resolvePath resolves existing ancestor symlinks without creating a prospective
-// clone. A dangling symlink is an error, not an absent directory to create later.
-func resolvePath(path string) (string, error) {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
-	}
-	current, suffix := abs, ""
-	for {
-		resolved, err := filepath.EvalSymlinks(current)
-		if err == nil {
-			return filepath.Join(resolved, suffix), nil
-		}
-		if _, statErr := os.Lstat(current); statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
-			return "", fmt.Errorf("cannot resolve storage path")
-		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			return "", err
-		}
-		suffix = filepath.Join(filepath.Base(current), suffix)
-		current = parent
-	}
-}
-
 func separate(path string, protected ...string) error {
-	resolved, err := resolvePath(path)
+	resolved, err := project.ResolveProspectivePath(path)
 	if err != nil {
 		return err
 	}
@@ -472,7 +447,7 @@ func separate(path string, protected ...string) error {
 		if other == "" {
 			continue
 		}
-		p, err := resolvePath(other)
+		p, err := project.ResolveProspectivePath(other)
 		if err != nil {
 			return err
 		}

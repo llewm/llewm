@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/llewm/llewm/components/continuity/internal/symlinktest"
 )
 
 func writeManifest(t *testing.T, root, content string) {
@@ -217,5 +219,22 @@ func TestNamedWorkspaceRevalidatesEditedMembership(t *testing.T) {
 		if _, err := Workspaces(root); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%+v: %v", tc, err)
 		}
+	}
+}
+
+func TestNamedWorkspaceMissingMemberThroughAlias(t *testing.T) {
+	root := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "workspace")
+	symlinktest.Create(t, root, alias)
+	w := Workspace{Root: alias, Key: "one", Name: "One", Mode: ModeFederated, SchemaVersion: 1, Members: []Member{{Path: "missing/child"}}}
+	if _, err := WriteWorkspace(w); err != nil {
+		t.Fatal(err)
+	}
+	// A missing child of a link to another directory belongs to that directory.
+	symlinktest.Create(t, t.TempDir(), filepath.Join(root, "external"))
+	w.Key = "two"
+	w.Members = []Member{{Path: "external/missing"}}
+	if _, err := WriteWorkspace(w); err == nil || !strings.Contains(err.Error(), "must be inside") {
+		t.Fatalf("external member: %v", err)
 	}
 }
