@@ -103,6 +103,11 @@ count this machine's own summaries twice.
 MCP exposes the same report as `continuity_usage`. `llewm activity` shows the
 request and token totals.
 
+## Resume discovery
+
+For a read-only analysis of delivery windows, checkpoint transitions and
+pre-edit usage, see the [resume study](resume-study.md).
+
 ## Audit-only baselines and comparisons
 
 For a new machine, start with [audit-first onboarding](onboarding.md#start-with-usage-auditing)

@@ -20,6 +20,7 @@ differ only in what survived from that earlier work:
 | --- | --- |
 | `none` | Git history only. No plugin, no `.llewm`. |
 | `notes` | Git history plus a committed `NOTES.md` with the same facts. |
+| `audit` | Same seeded history as `llewm`, passive hooks only and no plugin. |
 | `llewm` | Git history plus Continuity records: the task checkpoint, narratives, decisions. |
 | `llewm:ARM.json` | `llewm` with a `rules_ab.py` rule override. |
 
@@ -106,6 +107,40 @@ Reproduce:
 Results go to `$XDG_CACHE_HOME/llewm/value-bench/RUN/` (`results.jsonl`,
 `summary.md`). A session that did not run (usage limit, auth) is recorded with
 `passed: null` and excluded from the counts.
+
+## Resume discovery study
+
+The [local report](resume-study.md) measures coverage on real projects. Use
+`value_bench.py` to test a causal question on disposable fixtures. Hold the
+model, client version, workload, permissions, cache conditions and seed fixed.
+Run each history size in its own new output directory. The extra records are
+unrelated invoice narratives, so increasing their count tests retrieval under
+noise. It does not simulate more complex software.
+
+The self-test uses no model. The other commands incur model charges.
+
+    python3 -IB scripts/value_bench.py --self-test --extra-history 8
+    python3 -IB scripts/value_bench.py --arms audit,llewm --runs 3 --extra-history 0
+    python3 -IB scripts/value_bench.py --arms audit,llewm --runs 3 --extra-history 100
+
+Each pair gets identical seeded facts, with order randomized by workload and
+repetition. The audit arm loads the generated passive settings. Check the
+recorded hook and tool evidence before interpreting results. Missing audit
+startup or full delivery, unexpected Continuity tool presence or absence, and
+possible direct audit access through commands or file paths invalidate a run.
+These checks cannot prove isolation. Inspect exclusions and repeat incomplete
+pairs before comparing sizes.
+
+The matched table counts wins in both directions using the visible and hidden
+tests. Compare correctness first. For pairs with visible edits on both sides it
+also reports median differences in time to the first edit event received,
+recognized discovery calls and observed UTF-8 string result bytes. Stream
+buffering, opaque Bash calls, non-string results and work done without an edit
+limit coverage. Inspect `before_edit` in results.jsonl for result counts and
+opaque calls. Fresh, cache-read and cache-write token fields cover the entire
+run. A study that includes `audit` omits raw tool excerpts and model answers
+from results. The ordinary benchmark still supports its original output.
+Keep fixture directories local. Failed fixtures can contain generated files.
 
 ## Rules A/B
 

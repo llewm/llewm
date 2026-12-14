@@ -8,6 +8,7 @@ the same commit history and the same prompt. They differ only in what survived
 that earlier session:
 
   none    Git history only. No plugin and no .llewm directory.
+  audit   Same seeded records as llewm, passive hooks only.
   notes   Git history plus a committed NOTES.md holding the same facts by hand.
   llewm   Git history plus Continuity records: checkpoints, narratives, decisions.
           llewm:ARM.json applies a rules_ab.py arm (rule overrides) as well.
@@ -24,6 +25,8 @@ results.jsonl has one line per session and summary.md the comparison.
 """
 
 import argparse
+from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
 import datetime
 import json
 import math
@@ -39,6 +42,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from resume_study import DISCOVERY  # noqa: E402
 from rules_ab import ALLOWED_TOOLS, PLUGIN, Fixture, apply_arm  # noqa: E402
 
 SEED_SESSION = "seed-session-0000"
@@ -204,6 +208,8 @@ CLI = dedent('''
     """Command line entry point: python -m ledger.cli report --since 2026-03-01T00:00"""
 
     import argparse
+from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
     import datetime as dt
     import json
     import sys
@@ -840,7 +846,7 @@ class Cleanup:
 
 # --- Arms -------------------------------------------------------------------
 
-def seed_llewm(fx, current):
+def seed_llewm(fx, current, extra_history=0):
     """Record what Continuity would hold after the earlier sessions: every workload's
     history (narratives and decisions), plus the current workload's task checkpoint."""
     fx.sh("llewm", "init")
@@ -867,6 +873,11 @@ def seed_llewm(fx, current):
             path = fx.root.parent / f"decision-{name}.json"
             path.write_text(json.dumps(d))
             fx.sh("llewm", "decision", "record", "--file", str(path))
+    for i in range(extra_history):
+        claims = [{"authority": "caller_asserted", "kind": "outcome",
+                   "text": f"Reviewed historical invoice batch {i}. Reconciliation completed."}]
+        fx.sh("llewm", "narrative", "record", "--trigger", "manual", "--creator", "agent",
+              "--title", f"Archive batch {i}", "--claims-json", json.dumps(claims))
     w = WORKLOADS[current]
     if w.task:
         task_id, title = w.task
@@ -894,8 +905,8 @@ def notes_text(current):
 
 def parse_arm(spec):
     kind, _, path = spec.partition(":")
-    if kind not in ("none", "notes", "llewm") or (path and kind != "llewm"):
-        sys.exit(f"bad arm {spec!r}: use none, notes, llewm or llewm:ARM.json")
+    if kind not in ("none", "notes", "audit", "llewm") or (path and kind != "llewm"):
+        sys.exit(f"bad arm {spec!r}: use none, notes, audit, llewm or llewm:ARM.json")
     arm = {"kind": kind, "name": kind}
     if path:
         rules = json.loads(Path(path).read_text())
@@ -909,8 +920,12 @@ def prepare(base, workload_name, arm):
     (base / "global").mkdir()
     fx = Fixture(base / "repo", base / "global")
     build_codebase(fx)
-    if arm["kind"] == "llewm":
-        seed_llewm(fx, workload_name)
+    if arm["kind"] in ("llewm", "audit"):
+        seed_llewm(fx, workload_name, arm.get("extra_history", 0))
+        if arm["kind"] == "audit":
+            fx.sh("llewm", "mode", "audit-only")
+            settings = fx.sh("llewm", "client", "audit-hooks", "--client", "claude-code")
+            (base / "audit.json").write_text(settings)
         if arm.get("rules"):
             apply_arm(fx, arm["rules"])
     elif arm["kind"] == "notes":
@@ -933,6 +948,26 @@ def score(fx, workload_name):
     return h.returncode == 0 and v.returncode == 0, {"hidden": tail(h), "visible": tail(v)}
 
 
+def timed_stream(cmd, fx, prompt, timeout):
+    """Timestamp receipt of stream events. Keep the subprocess timeout even on silent runs."""
+    start = time.monotonic()
+    with subprocess.Popen(cmd, cwd=fx.root, env=fx.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True) as proc:
+        def collect():
+            return [(time.monotonic() - start, line) for line in proc.stdout]
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            output = pool.submit(collect)
+            try:
+                with proc.stdin:
+                    proc.stdin.write(prompt)
+                proc.wait(timeout=timeout)
+            except BaseException:
+                proc.kill()
+                raise
+            return output.result(), time.monotonic() - start
+
+
 def run_session(fx, prompt, arm, args):
     cmd = ["claude", "-p", "--model", args.model, "--setting-sources", "project,local",
            "--output-format", "stream-json", "--verbose", "--no-session-persistence",
@@ -940,12 +975,22 @@ def run_session(fx, prompt, arm, args):
            "--allowedTools", ",".join(BENCH_TOOLS)]
     if arm["kind"] == "llewm":
         cmd[2:2] = ["--plugin-dir", str(PLUGIN)]
-    start = time.monotonic()
-    r = subprocess.run(cmd, cwd=fx.root, env=fx.env, input=prompt, capture_output=True, text=True,
-                       timeout=args.timeout)
-    wall = time.monotonic() - start
+    elif arm["kind"] == "audit":
+        cmd[2:2] = ["--settings", str(fx.root.parent / "audit.json")]
+    if not args.study:
+        start = time.monotonic()
+        r = subprocess.run(cmd, cwd=fx.root, env=fx.env, input=prompt, capture_output=True, text=True,
+                           timeout=args.timeout)
+        lines = ((None, line) for line in r.stdout.splitlines())
+        wall = time.monotonic() - start
+    else:
+        lines, wall = timed_stream(cmd, fx, prompt, args.timeout)
     init, result, tools = {}, {}, []
-    for line in r.stdout.splitlines():
+    discovery = {"calls": 0, "results": 0, "bytes": 0, "opaque": 0, "edit_seen": False}
+    pending = set()
+    edited = False
+    cli_access = False
+    for elapsed, line in lines:
         try:
             ev = json.loads(line)
         except json.JSONDecodeError:
@@ -954,15 +999,46 @@ def run_session(fx, prompt, arm, args):
             init = ev
         elif ev.get("type") == "result":
             result = ev
+        elif ev.get("type") == "user" and not edited:
+            for block in (ev.get("message") or {}).get("content") or []:
+                if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("tool_use_id") in pending:
+                    pending.remove(block["tool_use_id"])
+                    content = block.get("content")
+                    if isinstance(content, str):
+                        discovery["bytes"] += len(content.encode())
+                        discovery["results"] += 1
         elif ev.get("type") == "assistant":
             for block in (ev.get("message") or {}).get("content") or []:
                 if block.get("type") == "tool_use":
                     inp = block.get("input") or {}
-                    tools.append((block.get("name", ""), str(inp.get("command") or inp.get("pattern") or
-                                                             inp.get("file_path") or inp.get("query") or "")[:160]))
+                    name = block.get("name", "")
+                    command = inp.get("command") or ""
+                    cli_access |= "llewm" in command or ".llewm" in str(inp.get("file_path", ""))
+                    excerpt = str(command or inp.get("pattern") or inp.get("file_path") or inp.get("query") or "")
+                    tools.append((name, excerpt[:160]))
+                    if edited:
+                        continue
+                    if name in {"Edit", "Write", "MultiEdit"}:
+                        edited = True
+                        discovery["edit_seen"] = True
+                        if elapsed is not None:
+                            discovery["first_edit_ms"] = round(elapsed * 1000)
+                    elif name == "Bash":
+                        discovery["opaque"] += 1
+                    elif name.split("__")[-1] in DISCOVERY:
+                        discovery["calls"] += 1
+                        if block.get("id"):
+                            pending.add(block["id"])
     if not result:
-        result = {"is_error": True, "result": (r.stderr or r.stdout)[-500:]}
-    return init, result, tools, wall
+        message = "missing session result" if args.study else (r.stderr or r.stdout)[-500:]
+        result = {"is_error": True, "result": message}
+    return init, result, tools, wall, discovery, cli_access
+
+
+def audit_started(db):
+    return db.execute("""SELECT EXISTS(SELECT 1 FROM events WHERE session_id != ?
+        AND event_type='sessionstart' AND json_extract(payload_json,'$.continuity_mode')='audit-only')""",
+                      (SEED_SESSION,)).fetchone()[0]
 
 
 def run_one(work, workload_name, arm, args, index):
@@ -970,7 +1046,7 @@ def run_one(work, workload_name, arm, args, index):
     base = work / f"{workload_name}-{arm['name']}-{index}"
     fx = prepare(base, workload_name, arm)
     record = {"workload": workload_name, "arm": arm["name"], "run": index, "model": args.model}
-    init, result, tools, wall = run_session(fx, w.prompt, arm, args)
+    init, result, tools, wall, discovery, cli_access = run_session(fx, w.prompt, arm, args)
     usage = result.get("usage") or {}
     passed, detail = score(fx, workload_name)
     if result.get("is_error") and not result.get("total_cost_usd"):
@@ -978,15 +1054,32 @@ def run_one(work, workload_name, arm, args, index):
     loaded = sorted({t for t in init.get("tools", []) if "continuity" in t})
     if (arm["kind"] == "llewm") != bool(loaded):
         detail["arm_leak"] = f"continuity tools loaded: {len(loaded)}"
+    if arm["kind"] == "audit":
+        with closing(fx.db()) as db:
+            observed = audit_started(db)
+        if not observed or cli_access:
+            detail["arm_leak"] = "missing audit start or possible record access"
+    if args.study and arm["kind"] == "llewm":
+        with closing(fx.db()) as db:
+            delivery = db.execute("SELECT 1 FROM bootstrap_deliveries WHERE session_id != ? LIMIT 1",
+                                  (SEED_SESSION,)).fetchone()
+        if not delivery:
+            detail["arm_leak"] = "missing full delivery"
+    if args.study and "arm_leak" in detail:
+        passed = None
     record.update(
+        extra_history=arm.get("extra_history", 0), before_edit=discovery,
+        fresh_tokens=usage.get("input_tokens"), cache_read_tokens=usage.get("cache_read_input_tokens"),
+        cache_write_tokens=usage.get("cache_creation_input_tokens"),
         passed=passed, detail=detail, cost_usd=result.get("total_cost_usd"), turns=result.get("num_turns"),
         is_error=result.get("is_error"), wall_s=round(wall, 1),
         input_tokens=sum(usage.get(k, 0) for k in ("input_tokens", "cache_creation_input_tokens",
                                                    "cache_read_input_tokens")),
         output_tokens=usage.get("output_tokens"), tool_uses=len(tools),
         history_lookups=sum(1 for t, c in tools if "history" in t or "continuity_brief" in t or
-                            "llewm history" in c),
-        tools=tools[:80], result=(result.get("result") or "")[:600])
+                            "llewm history" in c))
+    if not args.study:
+        record.update(tools=tools[:80], result=(result.get("result") or "")[:600])
     return record, base
 
 
@@ -1014,7 +1107,11 @@ def summarize(records, arms, seed=0):
     by = {}
     for r in records:
         by.setdefault((r["workload"], r["arm"]), []).append(r)
-    med = lambda rs, k: statistics.median([r[k] for r in rs if r.get(k) is not None]) if rs else None
+
+    def med(rs, k):
+        values = [r[k] for r in rs if r.get(k) is not None]
+        return statistics.median(values) if values else None
+
     for wl in WORKLOADS:
         for n in names:
             rs = [r for r in by.get((wl, n), []) if r.get("passed") is not None]
@@ -1034,33 +1131,74 @@ def summarize(records, arms, seed=0):
         ratios = []
         for wl in WORKLOADS:
             a, b = by.get((wl, ref), []), by.get((wl, n), [])
-            ma, mb = med(a, "cost_usd"), med(b, "cost_usd")
+            ma, mb = [med([r for r in rows if r.get("passed") is not None], "cost_usd") for rows in (a, b)]
             if ma and mb:
                 ratios.append(mb / ma)
         if ratios:
             gm, lo, hi = geo_ratio_ci(ratios, rng)
             lines += ["", f"Cost ratio {n}/{ref} (geometric mean of per-workload medians): **{gm:.2f}** "
                       f"(95% bootstrap CI {lo:.2f}–{hi:.2f}; {len(ratios)} workloads)."]
+    if "audit" in names and "llewm" in names:
+        lines += ["", "## Matched runs", "",
+                  "Full minus audit-only. Timing and discovery medians include pairs with edits in both runs.",
+                  "", "| Workload | Pairs | Full only passed | Audit only passed | Both passed | Both edited | "
+                  "First edit Δ ms | Discovery calls Δ | Observed bytes Δ |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+        for wl in WORKLOADS:
+            def eligible(arm):
+                return {r["run"]: r for r in by.get((wl, arm), []) if r.get("passed") is not None}
+
+            baseline, full = eligible("audit"), eligible("llewm")
+            pairs = [(baseline[i], full[i]) for i in baseline.keys() & full.keys()]
+            if not pairs:
+                continue
+            edits = [(a["before_edit"], b["before_edit"]) for a, b in pairs
+                     if a["before_edit"]["edit_seen"] and b["before_edit"]["edit_seen"]]
+
+            def delta(key):
+                return fmt(statistics.median(b[key] - a[key] for a, b in edits) if edits else None, 1)
+
+            scores = [(a["passed"], b["passed"]) for a, b in pairs]
+            lines.append(f"| {wl} | {len(pairs)} | {scores.count((False, True))} | {scores.count((True, False))} "
+                         f"| {scores.count((True, True))} | {len(edits)} | {delta('first_edit_ms')} "
+                         f"| {delta('calls')} | {delta('bytes')} |")
     leaks = [r for r in records if (r.get("detail") or {}).get("arm_leak")]
     if leaks:
-        lines += ["", f"WARNING: {len(leaks)} sessions loaded tools their arm should not have."]
+        excluded = sum(r.get("passed") is None for r in leaks)
+        lines += ["", f"WARNING: {len(leaks)} sessions failed arm checks, {excluded} excluded."]
     return "\n".join(lines) + "\n"
 
 
 # --- Self-test --------------------------------------------------------------
 
-def self_test(work):
+def self_test(work, extra_history=0):
     """Without model calls: every arm builds; on each workload the seed state fails the
     hidden tests but passes the visible suite, the reference solution passes, and the
     natural wrong solution fails."""
     ok = True
-    for arm in ("none", "notes", "llewm"):
+    for arm in ("none", "notes", "audit", "llewm"):
         for name, w in WORKLOADS.items():
             base = work / f"selftest-{name}-{arm}"
-            fx = prepare(base, name, {"kind": arm, "name": arm})
+            fx = prepare(base, name, {"kind": arm, "name": arm, "extra_history": extra_history})
             results = {}
+            if arm == "audit":
+                settings = json.loads((base / "audit.json").read_text())
+                command = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+                if command != "llewm hook claude-code --audit-only":
+                    raise RuntimeError("unexpected audit hook")
+                event = {"hook_event_name": "SessionStart", "session_id": "audit-self-test"}
+                hook = subprocess.run(command.split(), input=json.dumps(event), cwd=fx.root, env=fx.env,
+                                      capture_output=True, text=True, check=True)
+                with closing(fx.db()) as db:
+                    if hook.stdout or not audit_started(db):
+                        raise RuntimeError("audit start was not passive and recorded")
             results["seed"], d_seed = score(fx, name)
             visible_seed = "passed" in d_seed["visible"] and "failed" not in d_seed["visible"]
+            if arm in ("audit", "llewm"):
+                with closing(fx.db()) as db:
+                    count, = db.execute("SELECT count(*) FROM work_narratives").fetchone()
+                    if count != len(WORKLOADS) + extra_history:
+                        raise RuntimeError("unexpected seeded history size")
             if arm == "llewm":
                 boot = fx.sh("llewm", "bootstrap")
                 results["bootstrap_has_task"] = (w.task is None) or (w.task[0] in boot)
@@ -1080,9 +1218,10 @@ def self_test(work):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--arms", default="none,llewm", help="comma-separated: none, notes, llewm, llewm:ARM.json; "
+    ap.add_argument("--arms", default="none,llewm", help="comma-separated: none, notes, audit, llewm, llewm:ARM.json; "
                     "the first is the cost reference")
     ap.add_argument("--workloads", default=",".join(WORKLOADS))
+    ap.add_argument("--extra-history", type=int, default=0, help="additional unrelated narratives per seeded fixture")
     ap.add_argument("--runs", type=int, default=3, help="runs per workload and arm")
     ap.add_argument("--model", default="claude-sonnet-5-5")
     ap.add_argument("--max-run-usd", type=float, default=3.0)
@@ -1094,21 +1233,30 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
+    if args.extra_history < 0:
+        ap.error("extra history must be nonnegative")
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
     cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
     work = Path(args.work_dir) if args.work_dir else cache / "llewm" / "value-bench" / stamp
     work.mkdir(parents=True, exist_ok=True)
     if args.self_test:
-        sys.exit(0 if self_test(work) else 1)
+        sys.exit(0 if self_test(work, args.extra_history) else 1)
     arms = [parse_arm(s) for s in args.arms.split(",") if s]
-    if len({a["name"] for a in arms}) != len(arms):
+    args.study = any(arm["kind"] == "audit" for arm in arms)
+    for arm in arms:
+        arm["extra_history"] = args.extra_history
+    if args.study and any((work / name).exists() for name in ("config.json", "results.jsonl", "summary.md")):
+        ap.error("use a fresh study output directory")
+    if not arms or len({a["name"] for a in arms}) != len(arms):
         sys.exit("arm names must differ")
     workloads = [w for w in args.workloads.split(",") if w]
     unknown = set(workloads) - set(WORKLOADS)
+    if args.study and (len(set(workloads)) != len(workloads) or not workloads or args.runs < 1):
+        ap.error("study requires distinct workloads and at least one repetition")
     if unknown:
         sys.exit(f"unknown workloads: {', '.join(sorted(unknown))}")
     (work / "config.json").write_text(json.dumps({"arms": arms, "model": args.model, "runs": args.runs,
-                                                  "workloads": workloads}, indent=1))
+                                                  "workloads": workloads, "seed": args.seed}, indent=1))
     rng = random.Random(args.seed)
     plan = []
     for wl in workloads:
@@ -1127,7 +1275,7 @@ def main():
                 record, base = run_one(work, wl, arm, args, i)
             except Exception as e:  # one broken session must not hide the others
                 record, base = {"workload": wl, "arm": arm["name"], "run": i, "model": args.model,
-                                "error": str(e)[:400], "passed": None}, None
+                                "error": type(e).__name__ if args.study else str(e)[:400], "passed": None}, None
             spent += record.get("cost_usd") or 0
             records.append(record)
             out.write(json.dumps(record) + "\n")
