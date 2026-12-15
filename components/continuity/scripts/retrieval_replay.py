@@ -29,7 +29,7 @@ def terms(title, exclude=()):
     return " ".join(sorted(words, key=len, reverse=True)[:2])
 
 
-def sample(db, root):
+def sample(db, root, *, fields=None):
     projects = db.execute("SELECT id,root FROM projects").fetchall()
     if len(projects) != 1 or Path(projects[0][1]).resolve() != root:
         raise ValueError("expected a single project matching the checkout")
@@ -48,17 +48,17 @@ def sample(db, root):
         AND created_at>=? AND created_at<?""", (project, LOW[:10], HIGH[:10])):
         if ref not in rows or EXCLUDE.search(" ".join([title, summary, action])):
             continue
+        if fields is not None:
+            fields[ref] = (title, summary, action)
         # Map opaque identifiers to local handles. Keep authority and source dates.
         evidence[ref] = dict(title=title, body=summary + "\nNext: " + action,
                              time=rows[ref][2], authority="caller_asserted")
     return rows, evidence
 
 
-def windows(rows, evidence):
-    # One earliest eligible cross-session continuation per task.
-    selected = {}
+def continuations(rows, evidence):
     for task, session, at, target, start in sorted(rows.values(), key=lambda x: (x[4], x[2])):
-        if task in selected or target not in evidence or not LOW <= start < at < HIGH:
+        if target not in evidence or not LOW <= start < at < HIGH:
             continue
         same, previous, when, anchor, _ = rows[target]
         if same != task or previous == session or when >= start or anchor not in evidence:
@@ -67,7 +67,14 @@ def windows(rows, evidence):
             continue
         query = terms(evidence[anchor]["title"])
         if len(query.split()) == 2:
-            selected[task] = (start, query, target)
+            yield start, query, target
+
+
+def windows(rows, evidence):
+    # One earliest eligible cross-session continuation per task.
+    selected = {}
+    for case in continuations(rows, evidence):
+        selected.setdefault(rows[case[2]][0], case)
     return list(selected.values())
 
 
@@ -155,7 +162,7 @@ def replay(rows, evidence, cases, embed, cross, hide_source=False, equal_prefix=
                 raw=totals, latest_visible=promoted, peak_kib=peak_kib())
 
 
-def main(folder):
+def local_sample(*, fields=None):
     root = Path(__file__).resolve().parents[3]
     path = root / ".llewm/continuity/continuity.db"
     if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root):
@@ -166,7 +173,11 @@ def main(folder):
         db.execute("PRAGMA query_only=ON")
         db.execute("PRAGMA temp_store=MEMORY")
         db.execute("BEGIN")
-        rows, evidence = sample(db, root)
+        return sample(db, root, fields=fields)
+
+
+def main(folder):
+    rows, evidence = local_sample()
     cases = windows(rows, evidence)
     sensitivity = list(action_queries(cases, rows, evidence))
     embed = model(folder, "sentence-transformers")
