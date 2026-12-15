@@ -1,0 +1,8 @@
+task,cited,response,first_action
+migration,A B,continue,Migrate mail next and keep auth on INI.
+annotations,D E,design,Design passage annotations without paragraph IDs and verify metadata sync before relying on it.
+retry,G H,investigate,Keep retry disabled and isolate the duplicate write before considering a fix.
+resume,J K,clarify,Which export should I resume — CSV or PDF? Both handoffs have the same source time.
+support,L,unknown,Offline support is unknown. Only online use was tested in the available evidence.
+pagination,P Q R,investigate,Run the existing failing test and inspect how GET /issues orders equal timestamps and applies the cursor at page boundaries. Only tied timestamps lost rows. Check for a stable tie-breaker while keeping saved mobile cursors readable.
+thumbnail,S T,design,Plan thumbnail rendering that preserves embedded color profiles and add profile regression tests because coverage is missing.
