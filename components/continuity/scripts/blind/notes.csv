@@ -1,0 +1,32 @@
+ref,project,replaces,subject,value
+r83,A,,expired invitation link lifetime hours,12
+r25,A,,guest invitation link lifetime hours,24
+r67,A,r25,guest invitation expiry hours,48
+r01,B,,guest invitation expiry hours,96
+r49,A,,password reset link lifetime minutes,15
+r90,A,,password reset attempts per day,5
+r42,A,,daily failed login limit,7
+r27,A,,daily file upload limit,30
+r61,A,,photo upload size megabytes,16
+r80,A,,video upload size megabytes,64
+r98,A,,photo download size megabytes,128
+r20,A,,invoice email retry interval minutes,4
+r33,A,,invoice email retry count,3
+r07,A,,receipt email retry count,8
+r18,A,,receipt email retry interval minutes,2
+r95,A,,deleted account retention days,14
+r82,A,,deleted message retention days,60
+r13,A,r82,deleted message retention days,45
+r68,A,,archived account retention days,90
+r32,A,,archived message retention days,120
+r02,B,,archived message retention days,365
+r17,B,,audio upload size megabytes,10
+r34,A,,audio playback delay seconds,2
+r58,A,,idle session timeout minutes,20
+r63,A,,idle connection timeout seconds,50
+r40,A,,shopping cart expiration hours,6
+r16,A,,reservation expiration hours,9
+r99,A,,search page length,25
+r54,A,,audit page length,75
+r31,A,,billing export batch size,500
+r09,A,,audit export batch size,250

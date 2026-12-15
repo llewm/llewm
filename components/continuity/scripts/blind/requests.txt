@@ -1,0 +1,20 @@
+How many hours before a guest invitation expires?
+What is the password reset link lifetime in minutes?
+How often can someone sign in unsuccessfully each day?
+How large a picture can I send in MB?
+What is the upload size in megabytes?
+How many times do we retry invoice email?
+How long between attempts to mail a bill?
+What is the receipt email retry interval?
+How many days are deleted messages kept?
+When do we purge removed accounts?
+How long is archived message retention in days?
+How many minutes before an idle session ends?
+How many hours until a reservation expires?
+How many results on each search page?
+What is the export batch size?
+What is the page length?
+What is the audio upload size in megabytes?
+How many devices can I register?
+How much space is allocated to each mailbox?
+How many hours will my basket hold items?
