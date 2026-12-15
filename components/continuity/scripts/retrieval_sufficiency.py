@@ -13,13 +13,13 @@ RULES = ("order", "eligible", "complete")
 PASSES = 1000
 
 
-def inputs():
+def inputs(data=DATA):
     packets = {}
-    with (DATA / "notes.csv").open() as stream:
+    with (data / "notes.csv").open() as stream:
         for row in csv.DictReader(stream):
             row["value"] = int(row["value"])
             packets.setdefault(row.pop("packet"), []).append(row)
-    with (DATA / "questions.csv").open() as stream:
+    with (data / "questions.csv").open() as stream:
         for row in csv.DictReader(stream):
             yield row["question"], packets[row["packet"]]
 
@@ -37,14 +37,14 @@ def select(rule, question, rows):
     return [i for i, row in eligible if terms and terms <= normalized(row["subject"])]
 
 
-def measure(rule, cases):
-    ids = [select(rule, q, rows) for q, rows in cases]
+def measure(rule, cases, reader=select):
+    ids = [reader(rule, q, rows) for q, rows in cases]
     elapsed = []
     start = process_time_ns()
     for _ in range(PASSES):
         for q, rows in cases:
             before = perf_counter_ns()
-            select(rule, q, rows)
+            reader(rule, q, rows)
             elapsed.append(perf_counter_ns() - before)
     cpu = process_time_ns() - start
     return dict(rule=rule, ids=ids, passes=PASSES, cpu_ns=cpu,

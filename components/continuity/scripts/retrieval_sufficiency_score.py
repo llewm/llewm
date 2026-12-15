@@ -45,12 +45,12 @@ def score(run, cases, keys, baseline):
                          cpu_us_per_exact=cost, p95_us=run["p95_ns"] / 1000)
 
 
-def main(path):
-    cases = list(inputs())
-    lines = (DATA / "key.txt").read_text().splitlines()
+def main(path, data=DATA, rules=RULES):
+    cases = list(inputs(data))
+    lines = (data / "key.txt").read_text().splitlines()
     keys = [label(line, rows) for line, (_, rows) in zip(lines, cases, strict=True)]
     baseline = None
-    for rule, line in zip(RULES, path.read_text().splitlines(), strict=True):
+    for rule, line in zip(rules, path.read_text().splitlines(), strict=True):
         run = json.loads(line)
         if run["rule"] != rule:
             raise ValueError("unexpected reader order")
