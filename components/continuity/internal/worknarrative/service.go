@@ -133,7 +133,7 @@ func (s Service) prepare(ctx context.Context, input Record) (Record, string, err
 	}
 	for index := range input.Claims {
 		if !claimKinds[input.Claims[index].Kind] {
-			return Record{}, "", fmt.Errorf("unsupported claim kind %q", input.Claims[index].Kind)
+			return Record{}, "", fmt.Errorf("unsupported claim kind %q at claims[%d].kind, expected one of %s", input.Claims[index].Kind, index, strings.Join(ClaimKinds(), ", "))
 		}
 		if input.Claims[index].Text, err = text("claim text", input.Claims[index].Text, true); err != nil {
 			return Record{}, "", err
@@ -145,7 +145,7 @@ func (s Service) prepare(ctx context.Context, input Record) (Record, string, err
 			return Record{}, "", fmt.Errorf("claim label must be one line of at most %d bytes", MaxClaimLabelBytes)
 		}
 		if !authorities[input.Claims[index].Authority] {
-			return Record{}, "", fmt.Errorf("unsupported claim authority %q", input.Claims[index].Authority)
+			return Record{}, "", fmt.Errorf("unsupported claim authority %q at claims[%d].authority, expected one of %s", input.Claims[index].Authority, index, strings.Join(Authorities(), ", "))
 		}
 	}
 	if len(input.Anchors) > MaxAnchors {

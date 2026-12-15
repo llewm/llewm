@@ -12,6 +12,18 @@ worth keeping. Use the connected `continuity_narrative_record` tool, or
 `llewm narrative record --claims-json` when the tool is unavailable; client
 prefixes vary.
 
+Supply `title`, `creator` (your identity), and a nonempty `claims` array.
+The CLI defaults `--creator` to `human`, so set it explicitly as an agent.
+For example, a manual MCP record looks like this.
+
+```json
+{"title":"Check offline export","creator":"agent","trigger":"manual","claims":[{"kind":"verification","label":"Verification","text":"Export passed with networking disabled.","authority":"caller_asserted"}]}
+```
+
+Replace the example with your own facts. For CLI use, pass only the array
+to `--claims-json`. For a commit, replace `trigger` with `"commit":"HEAD"`
+and supply all four required kinds listed below.
+
 Write one claim per section, and give each claim a `label` naming its section:
 
 | Section | Kind |

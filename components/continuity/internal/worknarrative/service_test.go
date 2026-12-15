@@ -145,3 +145,25 @@ func TestListAnchorFiltersWithoutKindOrTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestInvalidClaimIdentifiesFieldAndChoicesBeforeWriting(t *testing.T) {
+	ctx, service, projectID, _ := testService(t)
+	good := Claim{Kind: "note", Text: "Observed", Authority: "caller_asserted"}
+	for _, tc := range []struct {
+		bad     Claim
+		field   string
+		choices []string
+	}{
+		{Claim{Kind: "summary", Text: "Observed", Authority: good.Authority}, "claims[1].kind", ClaimKinds()},
+		{Claim{Kind: good.Kind, Text: "Observed"}, "claims[1].authority", Authorities()},
+	} {
+		_, err := service.Append(ctx, Record{ProjectID: projectID, Title: "Review", Creator: "agent", Trigger: "manual", Claims: []Claim{good, tc.bad}})
+		if err == nil || !strings.Contains(err.Error(), tc.field) || !strings.Contains(err.Error(), strings.Join(tc.choices, ", ")) {
+			t.Fatalf("%s: %v", tc.field, err)
+		}
+	}
+	var n int
+	if err := service.DB.QueryRowContext(ctx, "SELECT count(*) FROM work_narratives").Scan(&n); err != nil || n != 0 {
+		t.Fatalf("persisted %d records, err %v", n, err)
+	}
+}
