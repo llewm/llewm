@@ -1,0 +1,13 @@
+module,query,limit_note,mode_note,limit,mode
+iris,resize photos,Resize photos before upload,Downsample images with the default filter,2048,lanczos
+reed,trim silence,Remove quiet passages from recordings,Trim silence at both ends,35,edges
+elm,sort addresses,Sort addresses by postal code,Sort addresses using numeric comparison,120,natural
+onyx,rotate logs,Cap the number of retained journals,Compress archived diagnostics,14,gzip
+opal,wrap lines,Wrap lines in the preview,Keep whole words together,72,word
+pine,merge contacts,Combine duplicate people in batches,Match address book entries by mailbox,50,email
+fir,render captions,Render captions with a character ceiling,Render captions below the video,42,bottom
+ash,export charts,Bound plot width in pixels,Save graphs as vector drawings,960,svg
+jade,group events,Group events within a time window,Cluster calendar entries by venue,15,venue
+ruby,filter mail,Limit messages per inbox scan,Filter mail by sender,250,from
+sage,scale fonts,Set maximum type size,Enlarge lettering proportionally,48,ratio
+birch,parse dates,Parse dates with a century cutoff,Parse dates with day before month,70,dmy
