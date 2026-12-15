@@ -60,12 +60,16 @@ were committed at 88c4dcdc. Both representations recovered and cited all
 five required records across the two reserved tasks. Neither exposed a
 prohibited record. The thumbnail plan matched the review on preservation
 and test coverage. The pagination investigation started with the failing
-test, consistent with the review. It also cited one misleading record.
+test, consistent with the review. It also cited one record labeled misleading.
 The proposed action treated cursor compatibility as a constraint on a
 future fix. The evidence for investigating the page boundary came from
-the failing test and the tied timestamps. Both representations share this
-citation error. Count it separately from missing evidence or choosing
-the wrong first step. These judgments compare the locked actions with the
+the failing test and the tied timestamps. The reviewer later expressed
+uncertainty about this rating. Keep the original score for both outputs
+and flag the citation as disputed. Excluding that single judgment leaves
+zero other misleading citations and changes no required coverage. This
+case cannot establish a ranking failure. Future reviews should distinguish
+evidence for the first step from constraints on a later fix and allow an
+unsure response. These judgments compare the locked actions with the
 review's key points. They are not independent human adjudication.
 
 Each case used 20 fresh MCP processes and 20 warm repeats in the last
