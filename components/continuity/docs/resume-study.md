@@ -103,3 +103,32 @@ Token coverage is absent (null). No conversion from bytes to tokens is assumed.
 These measurements exclude skill reads, MCP transport and human review.
 They cannot reproduce client validation retries or establish model savings.
 Only aggregate measurements and scenario labels go to stdout.
+
+## Can one request safely close a task?
+
+Run `python3 -IB scripts/resume_closeout_test.py` from this component with
+Llewm on PATH. Each case starts with the isolated Wit fixture. A synthetic
+human review supplies the decision. The agent supplies four claims and
+the existing narrative writer derives the commit and README anchors.
+
+On build `192dab67`, five separate calls (decision, narrative, preview,
+save and exact readback) succeeded on the first attempt. One test-only
+Python call grouped the same five CLI operations, moving preview first.
+Both paths preserved attribution, redacted the synthetic token, reconciled
+the prior action and recovered the saved ID. The grouped call assumes all
+inputs were already reviewed and proceeds on a ready preview. It offers
+no opportunity to inspect that preview before saving.
+
+| Grouped request | Observed result |
+| --- | --- |
+| Retry after success | Preview rejected the stale predecessor. Retrying the save alone returned the original ID. |
+| Different request on stale tip | Preview rejected it before any new writes. |
+| Empty narrative claims | The decision persisted alone. |
+| Invalid token on a required lease | The decision and narrative persisted. The checkpoint was refused. |
+
+Keep the separate operations. The wrapper reduces caller interactions
+only in the scripted success case. A caller who loses the response cannot
+reliably recover the group by replaying it. Reconsider grouping if a design
+can preserve preview review and safely resume each recorded step or commit
+all records together. This experiment measures neither MCP traffic nor
+model time or cost.

@@ -110,17 +110,22 @@ def segment(fx, task, relationship, activity, case):
                 retrieval=lookup.metrics, closeout=close.metrics)
 
 
+def fixture(tmp, scenario):
+    root = Path(tmp) / "project"
+    root.mkdir()
+    fx = Fixture(root, Path(tmp) / "global")
+    fx.env = {k: v for k, v in fx.env.items()
+              if k in ("PATH", "CONTINUITY_GLOBAL_HOME") or k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))}
+    fx.env.update(HOME=tmp, GIT_CONFIG_NOSYSTEM="1")
+    seed(fx, scenario)
+    return fx
+
+
 def replay():
     report = {}
     for name, steps in SCENARIOS.items():
         with TemporaryDirectory() as tmp:
-            root = Path(tmp) / "project"
-            root.mkdir()
-            fx = Fixture(root, Path(tmp) / "global")
-            fx.env = {k: v for k, v in fx.env.items()
-                      if k in ("PATH", "CONTINUITY_GLOBAL_HOME") or k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))}
-            fx.env.update(HOME=tmp, GIT_CONFIG_NOSYSTEM="1")
-            seed(fx, name)
+            fx = fixture(tmp, name)
             report[name] = [segment(fx, *step) for step in steps]
     return report
 
