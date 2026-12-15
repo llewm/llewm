@@ -108,8 +108,9 @@ def evaluate(rows, fields, start, hidden, query, target):
         if name in ("split", "fallback", "boost_fallback"):
             variants["grouped"] = latest(hits, tasks, heads)[:LIMIT]
             variants["grouped_actions"] = variants["grouped"]
+            variants["three"] = variants["grouped"][:3]
         for variant, refs in variants.items():
-            kept, size = pack(refs, actions if variant == "grouped_actions" else records)
+            kept, size = pack(refs, actions if variant in ("grouped_actions", "three") else records)
             answer = records[target]["ref"]
             result[name + "_" + variant] = Counter(
                 first=int(kept[:1] == [answer]), packed=int(answer in kept),

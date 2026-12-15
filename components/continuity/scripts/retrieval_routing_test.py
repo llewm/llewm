@@ -47,6 +47,15 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(data["fallback_grouped"]["packed"], 0)
         self.assertEqual(data["fallback_grouped_actions"]["packed"], 1)
 
+    def test_three_choices_after_grouping(self):
+        records = {str(i): ("a", i, "book search", "") for i in range(5)}
+        records.update({k: (k, n, "book search", "") for n, k in enumerate("bcd", 5)})
+        third = check(records, "c")
+        fourth = check(records, "d")
+        self.assertEqual(third["fallback_three"]["packed"], 1)
+        self.assertEqual(fourth["fallback_three"]["candidate"], 0)
+        self.assertEqual(fourth["fallback_grouped_actions"]["packed"], 1)
+
     def test_tied_heads_are_ambiguous(self):
         result = check({"first": ("x", 1, "book search", ""),
                         "target": ("x", 1, "book search", "")}, "target")
