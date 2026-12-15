@@ -1,0 +1,37 @@
+packet,ref,project,status,subject,value
+1,n51,A,current,portrait render latency seconds,8
+1,n92,A,current,landscape render latency seconds,14
+2,n42,A,current,ledger import batch rows,300
+2,n14,A,current,ledger export batch rows,200
+3,n86,A,current,mirror refresh interval minutes,15
+3,n13,A,current,mirror refresh count,6
+4,n20,B,current,monthly archive quota gigabytes,9
+4,n57,A,current,weekly archive quota gigabytes,3
+5,n83,A,replaced,nightly snapshot retention days,21
+5,n34,A,current,nightly snapshot retention days,7
+5,n59,A,replaced,hourly snapshot retention days,2
+6,n39,A,proposal,partner webhook timeout seconds,90
+6,n18,A,current,internal webhook timeout seconds,5
+7,n95,A,current,east queue capacity jobs,500
+7,n29,A,current,west queue capacity jobs,250
+7,n62,A,current,east queue delay seconds,8
+8,n21,A,current,premium report download limit megabytes,60
+8,n77,A,current,standard report download limit megabytes,20
+8,n28,A,current,premium report upload limit megabytes,30
+9,n88,A,current,label print delay seconds,18
+9,n05,A,current,label scan delay seconds,2
+10,n71,A,current,remote cache eviction interval,5
+10,n67,A,current,local cache eviction interval hours,4
+11,n23,A,current,transfer from depot to store hours,6
+11,n76,A,current,transfer from store to depot hours,8
+12,n44,A,current,thumbnail width pixels,96
+12,n30,A,current,thumbnail height pixels,64
+13,n48,A,current,build log retention days,10
+13,n19,A,current,deploy log retention days,40
+14,n81,A,current,trial workspace member limit,8
+14,n63,A,current,trial workspace member limit,12
+14,n22,A,current,paid workspace member limit,70
+15,n32,A,current,night train capacity seats,125
+15,n85,A,current,day train capacity seats,240
+16,n45,A,current,weekly digest delivery hour,9
+16,n33,A,current,monthly digest delivery hour,11

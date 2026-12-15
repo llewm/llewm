@@ -1,0 +1,33 @@
+packet,question
+1,What is the portrait render latency in seconds?
+1,What is the panorama render latency in seconds?
+2,How many rows per ledger import batch?
+2,How many rows per ledger validation batch?
+3,What is the mirror refresh interval in minutes?
+3,What is the mirror refresh interval in seconds?
+4,What is the weekly archive quota in gigabytes?
+4,What is the monthly archive quota in gigabytes?
+5,How many days of nightly snapshot retention?
+5,How many days of hourly snapshot retention?
+6,What is the internal webhook timeout in seconds?
+6,What is the partner webhook timeout in seconds?
+7,How many jobs for the west queue capacity?
+7,How many jobs for the queue capacity?
+8,What is the premium report download limit in megabytes?
+8,What is the report download limit in megabytes?
+9,What is the label scan delay in seconds?
+9,What is the label delay in seconds?
+10,What is the local cache eviction interval in hours?
+10,What is the remote cache eviction interval in hours?
+11,How many hours for a transfer from depot to store?
+11,How many hours for a transfer from store to depot?
+12,What is the thumbnail width in pixels?
+12,How many pixels across is the thumbnail?
+13,What is the build log retention in days?
+13,How many days do we keep build logs?
+14,What is the paid workspace member limit?
+14,What is the trial workspace member limit?
+15,What is the night train capacity in seats?
+15,What is the overnight train capacity in seats?
+16,What is the weekly digest delivery hour?
+16,What is the digest delivery hour?
