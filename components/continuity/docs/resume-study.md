@@ -72,3 +72,34 @@ The report excludes session and task IDs, tool arguments, prompts and result
 content. Keep annotations local. For a controlled comparison, use the
 [paired benchmark](benchmarks.md#resume-discovery-study). Do not infer
 savings from checkpoint ancestry, token counts or first-edit timing alone.
+
+## Offline lookup and closeout baseline
+
+Run `python3 -IB scripts/resume_baseline.py` with the Llewm build under test
+first on PATH. Record its revision alongside the JSON. The replay uses
+temporary projects and global homes, reuses the config migration workload,
+and never starts a client. Each scenario starts fresh. Only the three
+segments of the mixed scenario share writes. Relationship describes the
+transition from the preceding task, independently of the activity label.
+These are scripted cases, separate from observed delivery windows above.
+
+The Wit case asks which decisions and implementation constraints affect
+passage annotations after audio qualification. Synthetic records cover
+passage extraction, topics, uncertain metadata sync and the decision to
+avoid paragraph IDs throughout Markdown. A second search for paragraph
+finds the decision missing from passage results. The other cases preserve
+INI fallback and the auth exception or invoice rounding and integer cents.
+The script checks the expected text and prohibited conclusions in the source
+before accepting a measurement. Missing references, lost attribution,
+truncated expansions and failed checkpoint recovery invalidate the run.
+
+Lookup includes an exact task brief for direct continuation, keyword searches
+and one batched expansion. Closeout records a manual narrative, previews
+and saves a checkpoint, then reads back its exact ID. Seed writes are excluded.
+Each phase counts CLI invocations, UTF-8 stdout bytes and elapsed milliseconds
+including process startup. Timestamps and machine load can vary. All commands
+are known and fail fast, so successful runs have zero opaque calls and retries.
+Token coverage is absent (null). No conversion from bytes to tokens is assumed.
+These measurements exclude skill reads, MCP transport and human review.
+They cannot reproduce client validation retries or establish model savings.
+Only aggregate measurements and scenario labels go to stdout.
