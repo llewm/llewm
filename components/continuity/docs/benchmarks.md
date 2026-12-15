@@ -149,3 +149,68 @@ rules on Sonnet, 3 pairs over 5 fixtures, $2.44. Compliance was identical: 0/3 o
 `discovery`, 3/3 on the rest. The cost ratio was 0.985, CI 0.929–1.055. Under the
 current verdict this does not pass; the saved 610 bytes is noise against
 60k–280k input tokens per session.
+
+## Local retrieval pilot v1
+
+The [synthetic cases](../scripts/retrieval_v1/tasks.csv) define five
+development tasks and two reserved tasks on separate project families.
+This is a review draft. No comparison has run. The small sample can expose
+errors but cannot support population estimates or a rollout decision.
+
+Run these commands from the component directory.
+
+    python3 -IB scripts/retrieval_snapshot_test.py
+    python3 -IB scripts/retrieval_snapshot.py annotations
+
+Give a candidate only one snapshot. The [sources](../scripts/retrieval_v1/sources.csv)
+are synthetic, all on 2026-12-01 UTC. Each letter identifies one record in
+v1. The loader filters by project and strict start time before applying
+corrections. A decision that changes later must still be current at startup.
+An exact-time tie with task start is excluded. Cross-project and later
+evidence is prohibited even when it answers the question. This fixture
+tests input construction only. Product access controls need separate tests.
+
+### Review before scoring
+
+Read the [development worksheet](../scripts/retrieval_v1/review.csv) alongside
+the sources. The user approved the five development label sets on 2026-12-15. Preserve the
+record's authority, timestamp, correction state and exact reference. Required
+items must be present, helpful items are optional, and misleading items must
+never drive the action. A superseded decision may explain a correction if
+clearly identified. Ask for a task choice when equally plausible handoffs
+conflict. Report missing evidence explicitly.
+
+Keep the clock and media families out of tuning. The clock case starts
+later than the development cases. Hold related examples together, including
+paraphrases. Tests enforce project separation and normalized text uniqueness.
+Reviewers must also check semantic overlap. A separate human reviewer should
+label the reserved snapshots privately in the same worksheet format, keep
+the answers outside the candidate workspace and record a digest before any
+comparison. Freeze the reviewed inputs by Git revision and identify the
+sealed answers by digest. No sealed labels or private histories are included.
+
+### Proposed pilot limits
+
+Require every required source, correct authority and exact expansion for
+every citation, correct clarification or abstention, and zero prohibited
+disclosures, unsupported claims or stale actions on every case. Report
+helpful coverage and irrelevant inclusions separately. Compare equal 8192
+UTF-8 byte discretionary evidence budgets, reporting mandatory guidance
+and task state separately. Never truncate mandatory evidence to meet a cap.
+
+For an initial local CPU screen, propose 512 MiB peak resident memory,
+64 MiB index and p95 of 2 seconds cold and 500 ms warm per lookup on the
+same recorded host. Use 20 process restarts and 20 warm repeats per case.
+Cold means a new process with OS caches uncontrolled. Report index build
+time separately. These are proposed engineering targets, pending review.
+Assume zero external calls and zero paid budget. Record wall time and bytes
+directly. Token usage, energy and frontier cost savings remain unknown.
+
+The human reviewer can run the following on a private machine outside the
+candidate's workspace. Choose a new path in a private directory. Keep the
+file private until candidate outputs are locked. Share only the printed
+SHA-256 digest and the source revision. The file includes a random nonce,
+the exact input views, labels and expected actions. Verify its digest before
+unblinding. The digest commits to the file contents but does not encrypt them.
+
+    (umask 077 && python3 -IB scripts/retrieval_review.py ~/retrieval-v1-private.json)

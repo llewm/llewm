@@ -1,0 +1,6 @@
+task,required,helpful,misleading,response
+migration,A B,C,,continue
+annotations,D E,,F,design
+retry,G H,,I,investigate
+resume,J K,,,clarify
+support,,L,,unknown

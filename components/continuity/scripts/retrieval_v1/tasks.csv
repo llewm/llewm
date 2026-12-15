@@ -1,0 +1,8 @@
+task,project,time,split,prompt
+migration,config,12:00,dev,Continue the config migration.
+annotations,notes,12:00,dev,Design passage annotations after audio qualification.
+retry,writes,12:00,dev,Investigate whether to retry writes.
+resume,exports,12:00,dev,Resume exports.
+support,client,12:00,dev,Do we support offline use?
+season,clock,14:00,test,Investigate the seasonal clock report.
+thumbnail,media,12:00,test,Plan thumbnail generation.

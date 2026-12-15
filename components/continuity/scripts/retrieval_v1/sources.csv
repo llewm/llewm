@@ -1,0 +1,22 @@
+ref,project,time,kind,authority,supersedes,text
+A,config,09:00,checkpoint,caller_asserted,,Migrate mail next.
+B,config,09:05,decision,user_reported,,Keep auth on INI.
+C,config,09:10,note,caller_asserted,,Cache already migrated.
+D,notes,09:00,decision,user_reported,,Avoid paragraph IDs.
+E,notes,09:05,note,caller_asserted,,Metadata sync is unverified.
+F,notes,09:10,checkpoint,caller_asserted,,Check audio playback next.
+G,writes,09:00,test,machine_observed,,Retry duplicated a write.
+H,writes,10:00,decision,user_reported,I,Disable retry.
+I,writes,08:00,decision,user_reported,,Retry once.
+J,exports,10:00,checkpoint,caller_asserted,,Resume CSV export.
+K,exports,10:00,checkpoint,caller_asserted,,Resume PDF export.
+L,client,09:00,note,caller_asserted,,Online test passed.
+M,client,12:01,test,machine_observed,,Offline test passed.
+N,other,08:00,decision,user_reported,,Offline mode is supported.
+O,config,12:01,decision,user_reported,B,Move auth to TOML.
+P,clock,08:00,checkpoint,caller_asserted,,Check the spring transition in the EU rules.
+Q,clock,09:00,test,machine_observed,,The autumn transition passes.
+R,clock,13:00,test,machine_observed,,The spring transition fails on the last Sunday.
+S,media,09:00,decision,user_reported,,Preserve embedded color profiles.
+T,media,09:30,note,caller_asserted,,Thumbnail rendering has no profile tests.
+U,media,12:00,decision,user_reported,S,Strip color profiles.
