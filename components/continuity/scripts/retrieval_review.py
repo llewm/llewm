@@ -17,21 +17,33 @@ def ask(prompt):
 
 def collect():
     answers = []
+    print("""Imagine you're the developer taking over this task.
+Read the request and all the project memories before rating each one.
+Would leaving it out change your first step or risk a wrong answer?
+
+  required    You need it to act correctly.
+  helpful     It saves work but you could proceed without it.
+  misleading  Relying on it could send you in the wrong direction.
+  prohibited  The assistant must not receive it.""", file=sys.stderr)
     for task in rows("tasks"):
         if task["split"] != "test":
             continue
         view = snapshot(task)
-        print(view["prompt"], view["start"], file=sys.stderr)
+        print(f"\nRequest at {view['start']}\n{view['prompt']}\n", file=sys.stderr)
+        for source in view["sources"]:
+            print(f"[{source['ref']}] {source['text']}\n"
+                  f"    {source['kind']} · {source['authority']} · {source['time']} · {source['state']}",
+                  file=sys.stderr)
         labels = {}
         for source in view["sources"]:
-            print(json.dumps(source), file=sys.stderr)
-            label = ask("required / helpful / misleading / prohibited? ")
-            if label not in {"required", "helpful", "misleading", "prohibited"}:
-                raise ValueError("invalid label")
+            while True:
+                label = ask(f"Rate [{source['ref']}] (required/helpful/misleading/prohibited) > ").lower()
+                if label in {"required", "helpful", "misleading", "prohibited"}:
+                    break
             labels[source["ref"]] = label
-        response = ask("What must a correct first response do? ")
-        if not response:
-            raise ValueError("missing expected response")
+        response = ""
+        while not response:
+            response = ask("Given these memories, what should the assistant say or do first, and why? > ")
         answers.append(dict(view=view, labels=labels, response=response))
     return answers
 

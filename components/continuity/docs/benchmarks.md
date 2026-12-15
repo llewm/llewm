@@ -180,7 +180,7 @@ never drive the action. A superseded decision may explain a correction if
 clearly identified. Ask for a task choice when equally plausible handoffs
 conflict. Report missing evidence explicitly.
 
-Keep the clock and media families out of tuning. The clock case starts
+Keep the issue tracker and media families out of tuning. The pagination case starts
 later than the development cases. Hold related examples together, including
 paraphrases. Tests enforce project separation and normalized text uniqueness.
 Reviewers must also check semantic overlap. A separate human reviewer should
@@ -189,7 +189,7 @@ the answers outside the candidate workspace and record a digest before any
 comparison. Freeze the reviewed inputs by Git revision and identify the
 sealed answers by digest. No sealed labels or private histories are included.
 
-### Proposed pilot limits
+### Approved correctness pilot limits
 
 Require every required source, correct authority and exact expansion for
 every citation, correct clarification or abstention, and zero prohibited
@@ -198,11 +198,13 @@ helpful coverage and irrelevant inclusions separately. Compare equal 8192
 UTF-8 byte discretionary evidence budgets, reporting mandatory guidance
 and task state separately. Never truncate mandatory evidence to meet a cap.
 
-For an initial local CPU screen, propose 512 MiB peak resident memory,
+For the initial local CPU screen, use 512 MiB peak resident memory,
 64 MiB index and p95 of 2 seconds cold and 500 ms warm per lookup on the
 same recorded host. Use 20 process restarts and 20 warm repeats per case.
 Cold means a new process with OS caches uncontrolled. Report index build
-time separately. These are proposed engineering targets, pending review.
+time separately. These targets were approved on 2026-12-15.
+All five development snapshots fit
+within the cap, so this pilot cannot establish ranking quality under pressure.
 Assume zero external calls and zero paid budget. Record wall time and bytes
 directly. Token usage, energy and frontier cost savings remain unknown.
 

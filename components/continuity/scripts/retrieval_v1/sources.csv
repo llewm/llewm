@@ -14,9 +14,9 @@ L,client,09:00,note,caller_asserted,,Online test passed.
 M,client,12:01,test,machine_observed,,Offline test passed.
 N,other,08:00,decision,user_reported,,Offline mode is supported.
 O,config,12:01,decision,user_reported,B,Move auth to TOML.
-P,clock,08:00,checkpoint,caller_asserted,,Check the spring transition in the EU rules.
-Q,clock,09:00,test,machine_observed,,The autumn transition passes.
-R,clock,13:00,test,machine_observed,,The spring transition fails on the last Sunday.
+P,issues,08:00,checkpoint,caller_asserted,,I cleared the browser cache and still reproduced the missing rows. I left a failing test in api/issues_test.go.
+Q,issues,09:00,decision,user_reported,,Keep the existing cursor format readable because mobile clients save cursors between sessions.
+R,issues,13:00,test,machine_observed,,TestListIssuesAcrossPages returned 47 of 50 IDs. All three missing issues share the last timestamp on page one. The same test passed with unique timestamps.
 S,media,09:00,decision,user_reported,,Preserve embedded color profiles.
 T,media,09:30,note,caller_asserted,,Thumbnail rendering has no profile tests.
 U,media,12:00,decision,user_reported,S,Strip color profiles.
