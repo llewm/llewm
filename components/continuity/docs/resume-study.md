@@ -132,3 +132,37 @@ reliably recover the group by replaying it. Reconsider grouping if a design
 can preserve preview review and safely resume each recorded step or commit
 all records together. This experiment measures neither MCP traffic nor
 model time or cost.
+
+## Which exploratory notes can wait?
+
+Run `python3 -IB scripts/resume_design_test.py` with Llewm on PATH. The
+fixture uses separate CLI processes, a synthetic Claude SessionEnd and a
+new routing session. It tests persisted evidence and a scripted implementation
+in disposable repositories. It cannot assess an agent's judgment or recall.
+
+On build `192dab67` the three cases shared the same checkpoint preview,
+save and exact readback. With the writer still present, a second session
+selected the older task (audio or config-toml). After SessionEnd, startup
+reported two recent unfinished tasks on the same branch. Selecting the
+intended task explicitly recovered the exact handoff in all three cases.
+One batched expansion used references from that handoff.
+
+| Work before handoff | Optional narrative writes | Evidence after the first idea | Recovered for implementation |
+| --- | ---: | --- | --- |
+| Annotation design, separate notes | 2 | Decision and rejected offsets | Quote anchor, rationale, Markdown constraint, rejection reason and duplicate quote uncertainty |
+| Same design, combined notes | 1 | Decision only | Same evidence, one shared record time |
+| Routine configuration | 0 | No design step | Existing INI decision and rationale |
+
+Both design paths recorded the reviewed decision immediately. A search
+between ideas found no offset rejection in the combined path. Losing the
+session then would lose why line offsets were rejected. Combining also
+removes separate record IDs and timestamps. Each implementation committed
+fixture defaults, checked their contents, recorded a commit narrative and
+closed the predecessor action with a verified checkpoint.
+
+Consider combining disposable notes within one uninterrupted discussion
+when losing them is acceptable. Record a consequential rejection and its
+reason as soon as they matter. Preserve required records, reviewed decisions,
+commit narratives and handoff checks. The observed saving was one optional
+write for two notes. Routine work had no such saving. This comparison
+changes no defaults and measures neither tokens nor model cost.
