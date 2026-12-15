@@ -51,8 +51,22 @@ but search recovered J too. Their equal source times require clarification.
 Online evidence L leaves offline support unknown. These are manually written
 first steps shared by both outputs. Development labels were visible. No
 agent executed the tasks, so time to correct action and completion, token
-use, energy and cost savings are unknown. Reserved correctness needs the
-private review, including a human comparison of the free-text responses.
+use, energy and cost savings are unknown.
+
+### Reserved review after output lock
+
+The private digest and both embedded snapshots matched after the outputs
+were committed at 88c4dcdc. Both representations recovered and cited all
+five required records across the two reserved tasks. Neither exposed a
+prohibited record. The thumbnail plan matched the review on preservation
+and test coverage. The pagination investigation started with the failing
+test, consistent with the review. It also cited one misleading record.
+The proposed action treated cursor compatibility as a constraint on a
+future fix. The evidence for investigating the page boundary came from
+the failing test and the tied timestamps. Both representations share this
+citation error. Count it separately from missing evidence or choosing
+the wrong first step. These judgments compare the locked actions with the
+review's key points. They are not independent human adjudication.
 
 Each case used 20 fresh MCP processes and 20 warm repeats in the last
 process, with uncontrolled OS caches. P95 is observation 19 in sorted
@@ -78,4 +92,4 @@ supply the original sealed file to verify SHA-256 and both embedded
 snapshots before scoring. Compare the proposed first steps with the
 private responses locally. Only report counts and judgments.
 
-    python3 -IB scripts/retrieval_score.py ~/retrieval-v1-private.json
+    python3 -IB scripts/retrieval_score.py ~/retrieval-v1-pagination.json
