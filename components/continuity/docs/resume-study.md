@@ -166,3 +166,44 @@ reason as soon as they matter. Preserve required records, reviewed decisions,
 commit narratives and handoff checks. The observed saving was one optional
 write for two notes. Routine work had no such saving. This comparison
 changes no defaults and measures neither tokens nor model cost.
+
+## How relevant is the selected task at startup?
+
+Run `python3 -IB scripts/resume_startup_test.py` with the candidate on PATH.
+On 83844cf1 each row used a fresh reader after SessionEnd, first with three
+narratives, three decisions and one checkpoint, then with 32 extra narratives
+matching all three broad keywords. Size here means history volume. The four
+config readers share an unchanged project within each size. The audio reader
+has a separate project. The ten probes are scripted, not independent samples.
+
+| Transition and activity | Required units in checkpoint | After discovery | Calls beyond startup, small / crowded | Extra searches beyond first, small / crowded | Discovery stdout bytes, small / crowded |
+|---|---:|---:|---:|---:|---:|
+| Resume config implementation | 2/5 | 5/5 | 2 / 3 | 0 / 1 | 3747 / 10918 |
+| Investigate related fallback | 1/4 | 4/4 | 2 / 3 | 0 / 1 | 3747 / 10918 |
+| Switch to invoice design | 0/3 | 3/3 | 2 / 4 | 0 / 2 | 2199 / 9876 |
+| Audio to documentary design | 0/5 | 5/5 | 3 / 6 | 1 / 4 | 4072 / 12525 |
+| Unknown intent | Unscored | Unscored | — | — | — |
+
+One bootstrap returned 3166 bytes for config or 2982 for audio at either
+size. Branch selection recovered the prior task even when intent was unknown.
+Count the exact summary for related and exact work, the next action for
+exact work, and each applicable note claim, decision title and rationale.
+Check source authority on expansion. A partial paraphrase earns no credit.
+The denominator excludes general guidance. Unknown intent supplies no
+ground truth for judging the selected task.
+
+Discovery counts include a single batched expansion. A truncated broad
+search was discarded and replaced by fixture-specific terms. In a first
+attempt, `round` alone missed the cents decision and `topics` alone missed
+extraction and sync claims. The final script adds `cents`, `Markdown` and
+`metadata` where needed and always checks `paragraph` for documentary design.
+These extra searches measure scripted lookup rework. There were no failed
+CLI retries on the passing run. No edits, human rework, whole-window costs
+or token savings were measured. Timing and serialized sizes may vary.
+
+Separately, with an active exports writer the new reader got config.
+After the writer ended, the two unfinished tasks produced an ambiguous
+choice. One explicit selection recovered the exact exports ID and next
+action. Preserve explicit routing and keep startup defaults unchanged.
+The atypical audio switch cannot establish the frequency of mismatches,
+and the scripted terms assume knowledge a new agent may lack.
