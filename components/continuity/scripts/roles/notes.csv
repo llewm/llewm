@@ -1,0 +1,34 @@
+packet,ref,project,status,subject,value
+1,r01,A,current,ferry from hill to quay minutes,18
+1,r02,A,current,ferry from quay to hill minutes,27
+2,r03,A,current,replication from amber to jade seconds,3
+2,r04,A,replaced,replication from jade to amber seconds,9
+3,r05,A,current,shuttle from elm to lake minutes,40
+3,r06,A,current,shuttle from oak to lake minutes,25
+4,r07,A,current,freight from ridge to bay hours,8
+4,r08,A,current,freight from bay to ridge hours,12
+5,r09,A,current,relay from kiln to mill seconds,2
+5,r10,A,current,relay from mill to kiln minutes,6
+6,r11,A,current,courier from port to fort hours,4
+6,r12,A,current,courier from port to fort hours,7
+6,r13,A,current,courier from fort to port hours,1
+7,r14,A,current,banner height pixels,120
+7,r15,A,current,banner width pixels,480
+8,r16,A,current,poster height pixels,900
+8,r17,A,current,poster width inches,12
+9,r18,A,current,audit event retention days,45
+9,r19,A,current,audit event export days,2
+10,r20,A,current,receipt retention days,60
+10,r21,B,current,invoice retention days,31
+11,r22,A,current,night bus capacity seats,32
+11,r23,A,current,day bus capacity seats,54
+12,r24,A,current,night shift duration hours,10
+12,r25,A,current,day shift duration hours,8
+13,r26,A,current,night coach from pine to sand seats,29
+13,r27,A,current,night coach from sand to pine seats,38
+14,r28,A,current,icon width pixels,48
+14,r29,A,current,icon height pixels,32
+15,r30,A,current,night ferry from reed to cove minutes,22
+15,r31,A,proposal,night ferry from cove to reed minutes,15
+16,r32,A,current,red badge width pixels,80
+16,r33,A,current,blue badge width pixels,70
