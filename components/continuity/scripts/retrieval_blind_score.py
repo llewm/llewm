@@ -7,10 +7,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from retrieval_blind import DATA, history, packet, read
 
 
-def score(result):
-    notes = history()
-    labels = (DATA / "answers.txt").read_text().splitlines()
-    queries = (DATA / "requests.txt").read_text().splitlines()
+def score(result, data=DATA):
+    notes = history(data=data)
+    labels = (data / "answers.txt").read_text().splitlines()
+    queries = (data / "requests.txt").read_text().splitlines()
     exact = [0, 0, 0]
     covered = wrong = size = 0
     cpu = result["setup_ns"]

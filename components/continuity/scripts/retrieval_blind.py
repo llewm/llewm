@@ -20,8 +20,8 @@ def words(text):
     return set(re.findall("[a-z]+", text.lower())) - STOP
 
 
-def history(project="A"):
-    with (DATA / "notes.csv").open() as stream:
+def history(project="A", data=DATA):
+    with (data / "notes.csv").open() as stream:
         rows = [r for r in csv.DictReader(stream) if r["project"] == project]
     stale = {r["replaces"] for r in rows}
     return {r["ref"]: dict(r, value=int(r["value"])) for r in rows if r["ref"] not in stale}
@@ -40,14 +40,18 @@ def lexical(db, notes):
     return rank
 
 
-def semantic(folder, notes):
+def checked_model(folder):
     for file, digest in (
         ("model_quint8_avx2.onnx", "b941bf19f1f1283680f449fa6a7336bb5600bdcd5f84d10ddc5cd72218a0fd21"),
         ("tokenizer.json", "be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037"),
     ):
         if sha256((folder / ("sentence-transformers-" + file)).read_bytes()).hexdigest() != digest:
             raise ValueError(file)
-    infer = model(folder, "sentence-transformers")
+    return model(folder, "sentence-transformers")
+
+
+def semantic(folder, notes):
+    infer = checked_model(folder)
     matrix = infer([r["subject"] for r in notes.values()])
 
     def rank(query):
