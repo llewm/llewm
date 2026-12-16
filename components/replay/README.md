@@ -1,4 +1,10 @@
-# Historical replay feasibility
+# Replay feasibility
+
+For new tasks, use the [opt-in prospective workflow](prospective.md) before
+work begins. Run all offline tests with
+`python3 -IB -m unittest discover -s components/replay` from the Git root.
+
+## Historical screening
 
 This reviewer tool screens recorded **continuations** and checks one known
 regression. It cannot certify a clean starting state or run an agent.

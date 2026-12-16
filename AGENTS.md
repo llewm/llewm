@@ -71,6 +71,14 @@ context is in `components/continuity/docs/product-context.md`.
 For job assignment or pickup across agents or platforms, start with
 [the assignment and pickup guide](docs/parallel-tracks.md).
 
+## Opt-in replay tasks
+
+When the user selects a task for blinded replay, coordinate with the independent
+operator [before starting work](components/replay/prospective.md). Wait for
+confirmation that the inputs and hidden checks are frozen. Keep the operator's
+files out of the working session. Flag changed requirements and report completion
+to the operator in the task handoff. Ordinary tasks require no additional capture.
+
 ## Branch and worktree lifecycle
 
 For sequential single-session work, including new tasks, use the current checkout
