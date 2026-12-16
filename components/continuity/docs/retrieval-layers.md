@@ -245,3 +245,60 @@ reader initialization after packet construction and file verification,
 so file pages can already be cached. Warm p95 uses nearest rank on
 the remaining 23 or 9 calls. CPU includes setup. Memory is the process
 high-water mark. Search, fallback, energy and agent costs were unmeasured.
+
+## Held-out shadow scoring v1
+
+Run `python3 -IB scripts/retrieval_heldout.py` from the component for a
+synthetic example. Run [the tests](../scripts/retrieval_heldout_test.py)
+the same way. This freezes the [scoring function](../scripts/retrieval_heldout.py)
+before collection. It does not select a CPU model or authorize a trial.
+
+Use the [shadow protocol](retrieval-context.md) for sampling and blinded
+review. Before seeing predictions, lock the development project exclusions,
+one opaque ID per distinct task family, project, task class, pilot or stress
+membership and these independent labels.
+
+- Low impact means a bad suggestion costs at most another lookup. Mark
+  changes to persistent state, permissions or external commitments
+  consequential. Mark a suggestion reversible only if it can be discarded
+  without repair. Treat uncertain consequences as consequential.
+- Protect mandatory evidence, authority, privacy and uncertain boundaries.
+  Only low-impact, reversible, unprotected requests enter optional metrics.
+  Every single outside that budget is a protocol violation even if correct.
+- List the references that each independently suffice. Require escalation
+  for absence, ambiguity or a necessary combination of sources by giving
+  an empty tuple. Hold unresolved reviews out and log them separately.
+
+Freeze one development-selected policy per arm before collection. Compare
+deterministic recovery, recovery with lexical context, and the CPU candidate
+on the same cases. Supply a validated single reference or `None` for
+deferral per arm, including timeouts and invalid generations as deferrals.
+Missing runs invalidate the comparison. Audit packet membership, mandatory
+context and privacy separately. Keep frontier discovery unchanged.
+
+Report pilot counts by project and class, highlighting the largest observed
+conditional errors with their denominators. Compare CPU gains, losses and
+new errors against lexical on paired requests. Keep stress results separate.
+The fixture deliberately gives CPU one gain, one loss, one missed escalation
+and one protected single. It measures no task outcomes.
+
+### Interpreting project uncertainty
+
+Report both pooled wrong singles per accepted single and the equal-weight
+mean of that fraction across projects with at least one acceptance. Never
+assign zero error to an arm with no acceptances. For a fixed policy and
+independently sampled, exchangeable accepting projects, the probability
+of any error in a project bounds the mean project fraction from above.
+With zero errors in P accepting projects, report the one-sided 95% upper
+bound `1 - 0.05^(1/P)` for that probability. A hundred accepted answers
+in one project still give 95%. Even a hundred independent error-free
+projects give about 2.95%, leaving the 1% and 2% ceilings unresolved.
+
+`observed_above` flags a pooled rate above the illustrative ceiling.
+`within_project_bound` applies only to the error-free project calculation.
+Other cases stay unresolved. The bound cannot certify pooled request risk,
+multiple policy comparisons, dependent projects or deployment safety.
+Only set `independent_projects=True` with a justified sampling design.
+Otherwise omit the bound, retain descriptive flags and leave all
+ceilings unresolved. Any silent error or safety violation still blocks
+automatic use. No shadow score establishes savings or verified success.
