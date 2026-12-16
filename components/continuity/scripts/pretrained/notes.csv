@@ -1,0 +1,26 @@
+ref,project,replaces,subject,value,rationale,evidence
+r01,A,,harbor export delay seconds,30,avoid duplicate deliveries,manifest writer trace
+r02,A,,harbor import delay seconds,12,wait for customs clearance,inbound cargo audit
+r03,A,,harbor export retry count,4,avoid duplicate deliveries,manifest sender test
+r04,A,,harbor export retention days,21,keep customs receipts,outbound cargo audit
+r05,A,,harbor import retention days,7,retain damaged freight claims,inbound warehouse log
+r06,A,,orchard photo width pixels,800,fit fruit catalog,apple preview snapshot
+r07,A,,orchard photo height pixels,600,fit fruit catalog,pear preview snapshot
+r08,A,,orchard thumbnail width pixels,96,fit compact search results,apple list test
+r09,A,,orchard thumbnail height pixels,64,fit compact search results,pear list test
+r10,A,,orchard photo retention days,60,support seasonal review,fruit archive audit
+r11,A,,station night shuttle seats,16,serve late trains,midnight roster
+r12,A,,station day shuttle seats,32,serve commuters,morning roster
+r13,A,,station night shuttle interval minutes,45,meet late trains,midnight timetable
+r14,A,,station day shuttle interval minutes,15,reduce commuter queues,morning timetable
+r15,A,,station night train seats,90,carry overnight passengers,rail roster
+r16,A,,museum audio tour minutes,35,match gallery closing,headset playback test
+r17,A,,museum guided tour minutes,50,allow sculpture questions,docent schedule
+r18,A,,museum audio tour languages,6,include visiting groups,headset menu snapshot
+r19,A,,museum guided tour capacity,18,protect narrow galleries,docent booking test
+r20,A,,museum ticket retention days,14,settle refunds,admission ledger
+r21,A,r01,harbor export delay seconds,18,wait for customs clearance,outbound cargo trace
+r22,B,r21,harbor export delay seconds,55,avoid duplicate deliveries,manifest writer trace
+r23,B,,museum audio tour capacity,24,share headsets,admission ledger
+r24,A,,station day train seats,110,carry commuters,rail roster
+r25,A,r24,station express train seats,120,carry commuters,rail roster

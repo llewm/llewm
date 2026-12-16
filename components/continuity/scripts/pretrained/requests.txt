@@ -1,0 +1,24 @@
+What is the harbor export delay in seconds?
+What delay in seconds lets outbound cargo clear customs?
+How many harbor export retries avoid duplicate deliveries?
+How many days do we keep customs receipts?
+What is the harbor retention in days?
+How many days for damaged freight claims at the harbor?
+What is the orchard thumbnail width?
+How wide is the compact apple list preview in pixels?
+How tall is the pear preview in the fruit catalog?
+What are the orchard photo dimensions in pixels?
+How many days for the fruit archive?
+How many pixels wide is the orchard photo?
+How many seats on the midnight bus at the station?
+How many station shuttle seats?
+How often does the morning commuter bus run?
+How many seats on the overnight train?
+What is the station night shuttle interval in minutes?
+How many seats on the station day train?
+How many minutes for the museum guided tour?
+How long is the headset playback?
+How many languages does the museum audio tour offer?
+How many minutes is the museum tour?
+What is the museum audio tour capacity?
+How many days do we keep admission records for refunds?
