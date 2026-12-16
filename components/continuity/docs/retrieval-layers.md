@@ -149,3 +149,99 @@ mistakes to find the break-even loss per mistake when both differences
 are positive. Avoid double counting observed repair costs. Report any
 change in task success alongside cost. A cheaper policy may still be
 unacceptable for a particular class. No private or paid runs are implied.
+
+## Exploratory error ceilings
+
+Restrict this calculation to optional, reversible suggestions. Freeze
+the selective literal, checked, checked plus recovery and unchecked plus
+recovery variants above as development comparisons. On the separate
+context suite use recovery and lexical context. Keep the virtual tour
+failure as a separate stress test. Consequential actions and mandatory
+discovery remain outside this experiment.
+
+| Suite | Variant | Coverage | Wrong / accepted | Wrong / requests |
+|---|---|---:|---:|---:|
+| 20 | Selective literal | 35% | 0/7 | 0/20 |
+| 20 | Checked | 40% | 0/8 | 0/20 |
+| 20 | Checked plus recovery | 55% | 0/11 | 0/20 |
+| 20 | Unchecked plus recovery | 65% | 1/13 | 1/20 |
+| 24 | Recovery | 42% | 0/10 | 0/24 |
+| 24 | Lexical context | 75% | 0/18 | 0/24 |
+
+At each illustrative ceiling (0%, 1%, 2%, 5%) the highest observed
+coverage within these variants is 55% and 75% respectively. The 65%
+variant fails even the 5% ceiling because its conditional error is 7.7%.
+**All four ceilings remain unresolved.** Even with independent trials
+and a fixed policy, zero errors in n accepted answers would give a
+one-sided 95% binomial upper bound of `1 - 0.05^(1/n)`, or 23.8% at 11
+and 15.3% at 18. With zero errors, reaching bounds of 1%, 2% and 5%
+would take at least 299, 149 and 59 independent accepted answers
+respectively. No finite sample establishes zero risk. These are planning
+examples only. The exposed questions informed the policies, share
+settings and cannot estimate variation across projects.
+
+## Focused prompts on one CPU thread
+
+Use the [reader environment and pinned gen.gguf](retrieval-readers.md).
+The [runner](../scripts/retrieval_focus.py) uses only the generator,
+NumPy and llama-cpp-python with its dependencies. Each arm starts a
+fresh process. To reproduce from the scripts directory, set MODEL_DIR
+to the directory containing gen.gguf and run the following.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for arm in original subject rank ambiguity check; do
+    python3 -IB retrieval_focus.py "$MODEL_DIR" "$arm" || exit 1
+done > replay.jsonl
+python3 -IB retrieval_focus_score.py replay.jsonl
+python3 -IB retrieval_focus_test.py
+```
+
+The [scorer](../scripts/retrieval_focus_score.py) checks the prompt
+and ordered packet digest against the [saved run](../scripts/pretrained/focus.jsonl).
+The first four arms see identical full-text search candidates. Original
+uses the earlier joint selection instruction. Rank uses the focused
+prompt above without the sentence about omitted distinctions. Ambiguity
+adds that sentence. Subject uses the ambiguity prompt with only subjects
+and values. All use a prefilled opening bracket and constrained position
+lists. Exact requires the whole reference set, including both alternatives
+on four questions and no selection on two. Added singles count only the
+14 requests left unresolved by deterministic recovery.
+
+| Prompt | Exact /24 | Exact alternatives /4 | Correct singles | Wrong singles | Added correct / wrong |
+|---|---:|---:|---:|---:|---:|
+| Original | 10 | 2 | 8 | 0 | 4 / 0 |
+| Subject | 16 | 1 | 15 | 4 | 6 / 4 |
+| Rank | 17 | 0 | 17 | 7 | 7 / 7 |
+| Ambiguity | 18 | 1 | 17 | 5 | 7 / 5 |
+
+Adding the ambiguity sentence fixed the dimensions pair on 10. On 14
+it included both shuttles but also the express train. Adding context
+to Subject recovered 16 and 24 but introduced a wrong day train answer
+on 18. Every correct addition was already covered by lexical context,
+which also resolved the commuter interval on 15. Keep the model-free
+comparison. The ambiguity arm's 18 exact sets include a pair, whereas
+the lexical result counts 18 correct singles.
+
+The separate check presents ten hand-built requests with one proposed
+row and four numbered requirements each. Overnight counts as night.
+Shuttle seats cannot establish train seats even when the rationale
+mentions trains. Only one list was exactly right. The model missed
+4 of 7 unsupported requirements and flagged 19 of 33 supported ones.
+It flagged capacity instead of virtual on the virtual tour probe.
+Any flag would reject every proposal, including all four fully supported
+controls. Do not use this prompt as a veto.
+
+| Prompt | Setup + first (s) | Warm p95 (s) | Total CPU (s) | Peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| Original | 3.07 | 1.88 | 40.45 | 780 |
+| Subject | 2.93 | 1.38 | 28.51 | 789 |
+| Rank | 3.14 | 1.61 | 35.83 | 783 |
+| Ambiguity | 3.13 | 1.54 | 34.97 | 808 |
+| Check | 2.33 | 1.48 | 12.76 | 780 |
+
+One pass on an i5-1240P with concurrent Go tests. Setup starts at
+reader initialization after packet construction and file verification,
+so file pages can already be cached. Warm p95 uses nearest rank on
+the remaining 23 or 9 calls. CPU includes setup. Memory is the process
+high-water mark. Search, fallback, energy and agent costs were unmeasured.

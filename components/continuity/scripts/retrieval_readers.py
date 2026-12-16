@@ -61,7 +61,16 @@ def prompt(system, body):
             "<|im_start|>assistant\n<think>\n\n</think>\n\n")
 
 
-def qwen(folder, arm):
+def selection_prompt(query, rows):
+    body = "\n".join(f"{i}. {doc}" for i, doc in enumerate(documents(rows), 1))
+    return prompt(
+        "Select the setting that answers the question. If the question is ambiguous, "
+        "select all plausible settings. If none answer it, return []. "
+        "Return only a JSON list of position numbers, never the setting values.",
+        f"Question: {query}\nSettings:\n{body}")
+
+
+def qwen(folder, arm, render=None):
     from llama_cpp import Llama, LlamaGrammar
     name = "gen" if arm == "prefill" else arm
     llm = Llama(model_path=str(folder / (name + ".gguf")), n_ctx=512, n_batch=512,
@@ -94,12 +103,7 @@ def qwen(folder, arm):
         options = [s.removeprefix(prefix) for s in options]
         grammar = LlamaGrammar.from_string("root ::= " + " | ".join(map(json.dumps, options)),
                                            verbose=False)
-        body = "\n".join(f"{i}. {doc}" for i, doc in enumerate(documents(rows), 1))
-        text = prompt(
-            "Select the setting that answers the question. If the question is ambiguous, "
-            "select all plausible settings. If none answer it, return []. "
-            "Return only a JSON list of position numbers, never the setting values.",
-            f"Question: {query}\nSettings:\n{body}")
+        text = (render or selection_prompt)(query, rows)
         result = llm.create_completion(llm.tokenize((text + prefix).encode(), add_bos=False, special=True),
                                        grammar=grammar, temperature=0, max_tokens=16)
         return json.loads(prefix + result["choices"][0]["text"])
@@ -122,9 +126,9 @@ def valid(ids, size):
             and ids == sorted(set(ids)))
 
 
-def worker(arm, folder, cases):
+def worker(arm, folder, cases, render=None):
     start, cpu = perf_counter_ns(), process_time_ns()
-    choose = prepare(arm, folder)
+    choose = prepare(arm, folder) if render is None else qwen(folder, arm, render)
     setup = perf_counter_ns() - start
     trials = []
     for query, rows in cases:
