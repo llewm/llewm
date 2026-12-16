@@ -168,3 +168,6 @@ the requested setting from checking that its qualifiers are present.
 Require explicit evidence for the requested object and unit before
 returning a value. Test that guard on fresh requests including omissions
 and ambiguity before considering automatic selection.
+
+The [GPU reader comparison](retrieval-gpu.md) tests larger Qwen3 models
+on these packets and the recovery questions.
