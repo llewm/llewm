@@ -289,3 +289,81 @@ justifies a lost success. Repairs are already charged. These fixtures
 cannot establish uncertainty across projects, real savings, safety or
 a preferred policy. Real matched runs need separate approval, fresh
 isolated starts, blinded checks and actual receipts.
+
+## Preliminary single-reviewer CPU pilot
+
+The [offline pilot](../scripts/retrieval_pilot.py) compares recovery,
+context ranking and recovery with a real CPU cross-encoder fallback.
+This narrower experiment measures retrieval quality. It cannot validate
+deployment, agreement between reviewers or frontier savings. The paired
+protocol above still applies to confirmatory work.
+
+The operator must obtain a study-specific scope before use. Record the
+project mapped to `p1`, dates, reviewer, allowed fields, retention and
+deletion procedure privately. Freeze the Git revision and use the
+[ranking runtime and cross-encoder hashes](retrieval-ranking.md).
+Check the environment with synthetic cases first. Keep the machine
+offline during the run. Use a private temporary directory outside
+worktrees, backups and sync. Set umask 077 and disable core dumps.
+Do not send study material to a hosted agent or put it in shell arguments.
+
+Take the first ten eligible new families in order or close at the agreed
+deadline. Skip development examples, repeats and paraphrases. Record
+aggregate exclusions and shortfalls. Do not backfill from old sessions.
+The operator manually prepares each redacted question and current
+evidence before normal discovery, with no change to the working agent.
+Exclude any case where redaction would change the question or remove
+needed authority, scope or replacement information. Keep normal discovery
+independent. No automatic collection, redaction or deletion is built in.
+
+Use one JSON array for the batch. This example is invented.
+
+```json
+[{"family":"f1","project":"p1","query":"garden seating capacity",
+  "snapshot":[{"ref":"r1","subject":"garden seating capacity","value":8,
+               "rationale":"current decision","evidence":"revision 2 replaces revision 1"}]}]
+```
+
+Use opaque IDs. Put minimal redacted provenance in rationale and evidence.
+Each snapshot has up to 1000 rows. The query limit is 1024 characters,
+text fields up to 4096 characters, files up to 16 MiB. The packet keeps
+up to four rows in 512 bytes. The cross-encoder receives the question
+and subject/value pairs only when recovery defers with a nonempty packet.
+Invalid selections and overlong model inputs defer. Abort incomplete runs.
+Use one inference thread and an external timeout of 120 seconds per batch.
+Elapsed nanoseconds cover the combined per-case computation, excluding
+model startup. They cannot establish per-arm latency.
+
+From the component root, set D to the isolated model and virtual environment
+directory and P to the private directory. Set the environment before use.
+
+```sh
+umask 077
+ulimit -c 0
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 RAYON_NUM_THREADS=1
+pilot() {
+  timeout 120 "$D/bin/python" -IB scripts/retrieval_pilot.py --reviewed "$P/batch.json" "$@"
+}
+pilot review > "$P/review.json"
+pilot predict "$D" > "$P/predictions.json"
+```
+
+The flag attests to scope and manual redaction. Share only review.json
+with the reviewer. Keep the batch fingerprint independently. Lock the
+reviewer's key before opening predictions. For each family list every
+reference sufficient alone. Use an empty list when escalation is needed.
+Mark mandatory or sensitive cases protected. Only reversible, low-impact,
+unprotected requests count toward optional coverage.
+
+```json
+{"batch":"copy fingerprint from review","labels":{
+  "f1":{"family":"f1","project":"p1","kind":"lookup","sample":"pilot",
+        "impact":"low","reversible":true,"protected":false,"acceptable":["r1"]}}}
+```
+
+Use `pilot score "$P/predictions.json" "$P/key.json" > "$P/results.json"`.
+Inspect first misses and violations privately. Count missing and failed
+runs explicitly. Keep only approved aggregate counts and verify removal
+of every study copy, including partial outputs and review materials.
+Checksums detect accidental mismatch. The operator remains responsible
+for blinding, family selection, file integrity and timely deletion.
