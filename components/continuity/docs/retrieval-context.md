@@ -188,3 +188,52 @@ differences before unblinding and independently audit mandatory context
 and privacy. Keep predictions hidden from the working agent. Any unresolved
 authority or safety check forces deferral. No change to live discovery or
 automatic routing follows from this rehearsal.
+
+## Synthetic end-to-end cost ledger
+
+Run the [ledger](../scripts/retrieval_ledger.py) from the component root.
+
+```sh
+python3 -IB scripts/retrieval_ledger.py
+python3 -IB scripts/retrieval_ledger_test.py
+```
+
+This tests arithmetic and matching with invented outcomes and charges.
+It takes no external data. Each arm gets one lookup, one repair and one
+missing-evidence task. Match the starting snapshot, agent, check version
+and one-retry allowance. The no-store arm omits only optional backing
+store access. Frontier has store access throughout. Both local arms fall
+back to frontier on missing evidence. No agent or model actually runs.
+
+Count every attempt, including a failed task and the retry that corrects
+a repair. Each attempt includes uncached input, cached input, output,
+energy and inference charges, including any fallback. Inference excludes
+energy. Allocate indexing, training and maintenance per task by dividing
+fixed charges by 10 or 100 tasks per build. Training is explicitly zero.
+The JSON uses exact fraction strings for allocated costs and ratios.
+Missing charges invalidate the comparison. Zero verified tasks leaves
+the ratio undefined.
+
+| Arm at 100 tasks per build | Total units | Verified out of 3 | Units per verified task |
+|---|---:|---:|---:|
+| No store | 497 | 2 | 248.50 |
+| Frontier | 443 | 3 | 147.67 |
+| Model-free | 386 | 3 | 128.67 |
+| CPU | 359 | 2 | 179.50 |
+
+Require completion, authority, mandatory evidence, privacy and required
+escalation on every verified task. A silent error disqualifies that task.
+Compare verified task IDs to frontier so one gain cannot mask a loss.
+The CPU lookup contains an unsupported guess that passes the simulated
+completion check but fails the independent error flag. Its 640 MiB peak
+also exceeds the illustrative 512 MiB budget. Report human time and
+wall time separately. With three observations the nearest-rank p95 is
+just the maximum.
+
+The CPU arm spends 84 fewer units than frontier for one extra silent
+error. An additional loss of 84 units would erase that total difference.
+At ten tasks per build the break-even loss falls to 30. Neither threshold
+justifies a lost success. Repairs are already charged. These fixtures
+cannot establish uncertainty across projects, real savings, safety or
+a preferred policy. Real matched runs need separate approval, fresh
+isolated starts, blinded checks and actual receipts.
