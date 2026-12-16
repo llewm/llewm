@@ -62,3 +62,6 @@ From components/continuity, reproduce with the Python standard library.
     sha256sum -c scripts/pretrained/frozen.sha256
     python3 -IB scripts/retrieval_displacement_test.py
     python3 -IB scripts/retrieval_displacement_score.py
+
+See the [specialization assessment](retrieval-specialization.md) for the
+remaining language errors and training break-even scenarios.
