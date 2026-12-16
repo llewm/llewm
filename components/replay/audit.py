@@ -53,7 +53,7 @@ SELECT a.task_id, a.id, b.id, x.code_heads_json, y.code_heads_json,
        json_type(b.payload_json,'$.verified')='array' AND EXISTS (
            SELECT 1 FROM json_each(b.payload_json,'$.verified')
            WHERE type='text' AND length(trim(value,char(9,10,13,32)))>0
-       ), b.session_id
+       ), b.session_id, a.session_id
 FROM checkpoint_contexts y
 JOIN checkpoints b ON b.project_id=y.project_id AND b.id=y.checkpoint_id
 JOIN checkpoints a ON a.project_id=b.project_id AND a.id=y.based_on_checkpoint_id
@@ -76,6 +76,45 @@ SELECT session_id,occurred_at,input_tokens,cache_read_tokens,
 """
 
 
+class LocalEvidence:
+    """Device-local leads for review. Never open a source or read prompt text."""
+
+    def __init__(self, db, project):
+        self.deliveries = defaultdict(list)
+        self.prompts = defaultdict(list)
+        self.sources = set()
+        for session, client, when, checkpoint in db.execute("""
+                SELECT session_id,client,delivered_at,checkpoint_id
+                FROM bootstrap_deliveries WHERE project_id=?""", (project,)):
+            self.deliveries[session].append((instant(when), client, checkpoint))
+        for session, client, when in db.execute("""
+                SELECT session_id,client,received_at FROM events
+                WHERE project_id=? AND event_type='userpromptsubmit'""", (project,)):
+            self.prompts[session, client].append(instant(when))
+        for session, client in db.execute("""
+                SELECT DISTINCT session_id,client FROM usage_sources
+                WHERE project_id=? AND matched=1 AND size>0""", (project,)):
+            if session:
+                self.sources.add((session, client))
+        self.indexed = {session for session, _ in self.sources}
+
+    def screen(self, checkpoint, previous, session, before, after, requests):
+        delivered = prompt = linked = False
+        first_request = min((t for t, _ in requests), default=None)
+        if session and previous and session != previous:
+            for when, client, ref in self.deliveries.get(session, ()):
+                if ref != checkpoint or not before < when < after:
+                    continue
+                delivered = True
+                times = self.prompts[session, client]
+                if times and when < min(times) < after:
+                    prompt = True
+                    linked |= ((session, client) in self.sources and first_request is not None
+                               and min(times) < first_request < after)
+        return dict(delivered=delivered, later_prompt=prompt,
+                    ordered_source=linked, predecessor_source=previous in self.indexed)
+
+
 def audit(db, parents, project, inventory=False):
     args = (project,)
     records, tasks = db.execute(
@@ -92,11 +131,12 @@ def audit(db, parents, project, inventory=False):
         totals.update(dict(zip(('input', 'cache_read', 'cache_write', 'output'), parts)))
         sessions[session].append((instant(when), sum(parts)))
 
+    local = LocalEvidence(db, project)
     excluded = Counter()
     cases = []
     distinct = set()
     pairs = 0
-    for task, a, b, x, y, first, last, action, verified, session in db.execute(PAIRS, args):
+    for task, a, b, x, y, first, last, action, verified, session, previous in db.execute(PAIRS, args):
         pairs += 1
         start, end = head(x), head(y)
         before, after = instant(first), instant(last)
@@ -112,9 +152,11 @@ def audit(db, parents, project, inventory=False):
             excluded['missing_action_or_verification'] += 1
         else:
             distinct.add(task)
-            usage = [n for t, n in sessions.get(session, ()) if before < t <= after] if session else []
+            requests = sessions.get(session, ()) if session else ()
+            usage = [n for t, n in requests if before < t <= after]
             cases.append(dict(
                 pair=hashlib.sha256(json.dumps([project, a, b]).encode()).hexdigest(),
+                **local.screen(a, previous, session, before, after, requests),
                 start=start, end=end, commits=len(delta),
                 exclusive_links=all(links[c] == {task} for c in delta),
                 session_requests=len(usage), session_tokens=sum(usage) if usage else None))
@@ -125,6 +167,13 @@ def audit(db, parents, project, inventory=False):
                   with_usage=sum(bool(c['session_requests']) for c in cases),
                   exclusive_with_usage=sum(c['exclusive_links'] and bool(c['session_requests'])
                                            for c in cases))
+    result['local_evidence'] = {
+        key: sum(c[key] for c in cases)
+        for key in ('delivered', 'later_prompt', 'ordered_source', 'predecessor_source')
+    }
+    result['local_evidence']['review_leads'] = sum(
+        c['exclusive_links'] and c['ordered_source']
+        and c['predecessor_source'] for c in cases)
     if inventory:
         result['review_only'] = sorted(cases, key=lambda c: c['pair'])
     return result

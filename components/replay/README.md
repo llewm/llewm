@@ -39,6 +39,32 @@ migration, transcript parsing, database copying or model calls.
   windows. Missing usage stays unknown. Never sum windows or treat them
   as the original task's bill.
 
+### Device evidence
+
+`local_evidence` counts pairs, even if a session has multiple deliveries.
+The screen uses only metadata from the selected project.
+
+* `delivered` requires distinct, identified sessions and a local bootstrap
+  delivery naming the earlier checkpoint in the finishing session strictly
+  between the two observations. This establishes availability by delivery,
+  potentially **later** than the base observation. Delivery rows expire
+  after 30 days. A missing row is inconclusive.
+* `later_prompt` also requires the first recorded prompt receipt for that
+  session and client to follow delivery and precede completion.
+  `ordered_source` further requires a matched nonempty usage source for
+  that client and session and the first recorded session request after the
+  prompt and before completion. Ties at microsecond precision fail.
+* `predecessor_source` independently counts earlier sessions with a matched
+  nonempty source. `review_leads` requires both source checks, the ordering
+  above and exclusive commit links. The inventory exposes the four flags
+  without paths, prompt content or session identifiers.
+
+An indexed source can be stale. Prompt receipts establish neither wording
+nor task attribution. Review the original requests and intervening changes
+with permission before reconstructing an objective. A packet digest does
+not recover the packet contents. Batch import receipts alone cannot date
+individual records. Never substitute today's store for a historical snapshot.
+
 ## Offline control
 
 Run `python3 -IB components/replay/filter_control.py` from this trusted
