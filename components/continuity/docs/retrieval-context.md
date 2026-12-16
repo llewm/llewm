@@ -114,3 +114,77 @@ and independent task outcomes, savings remain unresolved.
 
 The [CPU layer replay](retrieval-layers.md) adds a no-store comparison
 and explores nonzero error budgets for optional lookups.
+
+## Synthetic paired rehearsal
+
+Run these from the component directory. Only the first command produces
+material for reviewers. Keep the manifest, code and rehearsal output away
+from them because they contain the synthetic answers or policy details.
+
+```sh
+python3 -IB scripts/retrieval_shadow.py review
+python3 -IB scripts/retrieval_shadow.py rehearse
+python3 -IB scripts/retrieval_shadow_test.py
+```
+
+The [manifest](../scripts/retrieval_shadow.json) locks seven synthetic
+requests, source hashes, the key and a digest of the expected traces.
+The [runner](../scripts/retrieval_shadow.py) checks the lock before output.
+Treat a mismatch as a reason to inspect the change. Version intentional
+policy changes separately before any new collection.
+
+Every arm shares one in-memory full-text search over subject, rationale
+and evidence. Retain all ranked references, then pack at most four rows
+within 512 bytes. Recovery checks literal terms and then rewrites. Lexical
+adds the context leader on unresolved cases. CPU starts from recovery
+and on a nonempty unresolved packet makes one simulated cross-encoder
+selection. It keeps nonnegative scores within one point of the best and
+requires a single winner. This narrower comparison replaces the proposed
+1.7B sweep **for this rehearsal only**. Fixed synthetic scores deliberately
+favor r3. The proposed model hashes identify a future candidate. No model
+runs here.
+
+Review mode presents all evidence in reference order without rank, arm,
+scores or labels. Rehearsal simulates two agreeing reviews using copies of
+one key. The audit rejects missing families, disagreement, snapshot drift,
+changed search or packet order and selections outside the packet. It then
+uses the [held-out scoring rules](retrieval-layers.md#held-out-shadow-scoring-v1).
+A violation marks any wrong single or any single outside the optional
+budget. These are negative controls for the audit.
+
+| Fixture | Expected observation |
+|---|---|
+| f1 | Recovery rewrites morning to day. Both model-free arms defer. Simulated CPU picks the morning row. |
+| f2 | Simulated CPU guesses despite ambiguity. |
+| f3 | Lexical picks the evening row. Simulated CPU picks the morning row. |
+| f4 | All three give the correct protected answer and trigger violations. |
+| f5 | No search hit and no answer required. All defer. |
+| f6 | Search finds the required row but it exceeds the packet budget. |
+| f7 | Search misses the paraphrase before packing. |
+
+These engineered cases cannot estimate performance. Blinding is an output
+property here. There is no reviewer access control, independent adjudication,
+live authority check, latency measurement or frontier run.
+
+### Scope for a future approval
+
+Before collecting anything, record a separate approved manifest with
+project allowlist, excluded development projects, start and end dates,
+reviewers, device, pinned runtime and model, timeouts and resource limits.
+Use the first 100 eligible distinct families in that window, one per family.
+Log exclusions and shortfalls. Keep stress fixtures separate. Propose
+local processing only, with no network transfer, paid calls or training.
+
+Limit proposed input to redacted requests, opaque project, family and
+evidence IDs, scoped current evidence fields and the minimum provenance
+needed for authority and replacement checks. Exclude secrets, raw transcripts
+and unrelated history. Specify storage location, access, deletion deadline
+and deletion verification for snapshots, predictions, timing and review
+records. Obtain explicit approval for those details before access.
+
+Keep normal discovery independent. Require separate human reviews of
+required evidence, escalation, impact and completion checks, reconcile
+differences before unblinding and independently audit mandatory context
+and privacy. Keep predictions hidden from the working agent. Any unresolved
+authority or safety check forces deferral. No change to live discovery or
+automatic routing follows from this rehearsal.

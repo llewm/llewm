@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "scope": "synthetic only",
+  "sample": "all seven fixtures once",
+  "arms": {
+    "recovery": "fullfts + recovery",
+    "lexical": "fullfts + context",
+    "cpu": "fullfts + recovery then one simulated cross call"
+  },
+  "packet": {
+    "max_rows": 4,
+    "max_bytes": 512
+  },
+  "logits": {
+    "r3": 3,
+    "r7": 1
+  },
+  "proposed_model": {
+    "cross-encoder-model_quint8_avx2.onnx": "c80a8b34256ea453093d612e3ac48d3d965a0c0a48c7906709af8b8e28461bf9",
+    "cross-encoder-tokenizer.json": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+  },
+  "snapshots": {
+    "f1": "41af3ab0a836e9b2c5cef9324b2936526c109558657d471c21b85a7e2ff72402",
+    "f2": "0b8a52d461bafff9ab24528adfcf1a1b25cc9b5f308cf182c0908c946e83ecab",
+    "f3": "aec1be60837e986223725e676d41ad14406f97a2586edc59416ff684b92f95eb",
+    "f4": "b22068b2eba2511959f5c8ef5fe36f081a0169cccc8264812f760289969efef4",
+    "f5": "4e912fb4e46f57f610a22b474aa96c15b2f02d3063ef49098c6fc9d0a7fe4c15",
+    "f6": "3b3e25ebb09aa6e43e1b589fc17bdc7957c2160f28383f2007491e7dd6f90a8b",
+    "f7": "41b6b667910824b9b762a5613063fbbb374f64bced35df57f663ca9a44d2f6cb"
+  },
+  "key": "6c7634347cfb07d11a8e827807a87597d5328a880cfb76be8dfcb909c9b28bd8",
+  "sources": {
+    "shadow": "c046bb927b3bc833a554399b8f0512d2dc66ac1980c75aa51187b5dbd58b1986",
+    "heldout": "89ca81f085e282b70cfd6a049f7938695a0b35707901f2018f2fa76fc83cfe7a",
+    "cascade": "f2874cdce43fa5c9a6369b27e98430714fa00cdb03f7242287da8c972007500f",
+    "context": "10cb7f6532974a97ec13470c48a979e10a295d6afbff2838f6f0f0775c9ba4b7",
+    "displacement": "56c30f5073de0627ac4eabaf546728e4679596bac708b5c1f4a16e1ab2bdb359",
+    "roles": "0d02e8a356403843a49b62950ddcb83b1a8d18774e2d691f8c8796a9eb07fed2",
+    "pretrained": "e2c1d1bfd0f3bf7a100759f74ad9416822222a173226a80a40a282913b8c0f6f",
+    "blind": "32831d1a7696f14b424547c3fe23befc0f5400efabd089ec7eac5d4264834eb7",
+    "readers": "de0a24cfac32cad787843d819c6b5ccbea259cc3880b37aa9eabcd844ca642d0",
+    "rank": "7c9cb467bd2d593604967ed10c479ae44a3f17c6863f0b07b940692f3073214c"
+  },
+  "replay": "fc745369b54700b5b7e53130ef87c0ac6dfa61cd9e5c10f5cca078e912146f93"
+}
