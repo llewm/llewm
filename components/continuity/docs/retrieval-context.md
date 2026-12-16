@@ -105,12 +105,12 @@ Only normal discovery produces observed task success in shadow mode.
 For a separately approved end-to-end comparison, use isolated matched
 starts, identical checks and blinded review for each arm. Require preserved
 verified success and report failures, retries, corrections and fallback.
-Divide total actual spend including failed work by verified successes.
-Separate uncached input, cached input and output charges, local energy,
-indexing, inference, maintenance and any training amortized over stated
-volumes. Report human time, device limits and break-even sensitivity
-separately. Keep estimates separate from receipts. Without actual costs
-and independent task outcomes, savings remain unresolved.
+Divide all frontier input and output tokens, including failed work, by
+verified successes. Count cached input once. Local work has zero weight
+in this metric. Track device limits, CPU time, energy, indexing, inference,
+maintenance and training separately as available. Keep estimates separate
+from receipts. Without measured usage and independent task outcomes,
+savings remain unresolved.
 
 The [CPU layer replay](retrieval-layers.md) adds a no-store comparison
 and explores nonzero error budgets for optional lookups.
@@ -182,6 +182,23 @@ and unrelated history. Specify storage location, access, deletion deadline
 and deletion verification for snapshots, predictions, timing and review
 records. Obtain explicit approval for those details before access.
 
+Proposed defaults for review only. Close collection after 14 days or
+100 eligible families, whichever comes first. Use a dedicated local
+directory excluded from version control, backups and sync. Restrict
+access to the operator and two named reviewers, with separate blinded
+review copies. Redact before writing. Delete all study copies within
+seven days of collection closing, including partial runs. Check the
+inventory against the directory and review copies, retaining only a
+deletion receipt with counts and date if approved. Leave source records
+untouched. No projects or reviewers are approved by this proposal.
+
+For normal discovery only, request numeric per-attempt input, cached
+input and output counts with opaque attempt IDs and usage provenance.
+Exclude prompt and response bodies from usage records. Reconcile retries
+against the attempt inventory. Missing receipts leave totals unknown.
+Keep estimated packet sizes separate. Hidden predictions cannot supply
+usage or completion outcomes for alternative arms.
+
 Keep normal discovery independent. Require separate human reviews of
 required evidence, escalation, impact and completion checks, reconcile
 differences before unblinding and independently audit mandatory context
@@ -189,7 +206,42 @@ and privacy. Keep predictions hidden from the working agent. Any unresolved
 authority or safety check forces deferral. No change to live discovery or
 automatic routing follows from this rehearsal.
 
-## Synthetic end-to-end cost ledger
+## Synthetic frontier token comparison
+
+Run the [token report](../scripts/retrieval_tokens.py) and tests from the
+component root. These use invented counts and the same matched starts,
+outcomes and device budget as the historical exercise below.
+
+```sh
+python3 -IB scripts/retrieval_tokens.py
+python3 -IB scripts/retrieval_tokens_test.py
+```
+
+| Arm | Frontier tokens | Verified out of 3 | Tokens per verified success |
+|---|---:|---:|---:|
+| No optional store | 490 | 2 | 245 |
+| Frontier with store | 430 | 3 | 143.33 |
+| Model-free | 406 | 3 | 135.33 |
+| CPU | 346 | 2 | 173 |
+
+Each attempt reports total input, including cached tokens, plus output.
+Packet and recovery counts describe tokens already in those totals.
+Cache status can overlap either category. For example, model-free uses
+225 ordinary tokens, 36 packet tokens, 90 fallback tokens and 55 retry
+tokens. Its 20 cached tokens are already included. JSON ratios use exact
+fractions or null when no task passes.
+
+Eligibility checks that frontier has a verified baseline and the arm
+retains every baseline success, respects the memory limit and has no
+unsupported guesses, silent errors or failed safety checks. CPU loses
+the lookup despite its low total. Local CPU time, peak memory, elapsed
+time and human time are reported separately. This fixture supplies no
+energy measurements and establishes no real savings.
+
+## Historical synthetic cost ledger
+
+This earlier sensitivity exercise combines invented charges. Use the
+token comparison above for the current objective.
 
 Run the [ledger](../scripts/retrieval_ledger.py) from the component root.
 
