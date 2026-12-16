@@ -111,3 +111,6 @@ indexing, inference, maintenance and any training amortized over stated
 volumes. Report human time, device limits and break-even sensitivity
 separately. Keep estimates separate from receipts. Without actual costs
 and independent task outcomes, savings remain unresolved.
+
+The [CPU layer replay](retrieval-layers.md) adds a no-store comparison
+and explores nonzero error budgets for optional lookups.
