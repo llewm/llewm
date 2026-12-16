@@ -38,35 +38,56 @@ Its observed error is 1/13 of accepted answers and 1/20 of requests.
 Even 0/11 in the checked version gives little assurance about rare errors.
 Do not pool these data with the separate 24-question GPU replay.
 
-Reproduce from `components/continuity/scripts` with Python.
+## Offline cascade replay
 
-```python
-from retrieval_readers_score import DATA, RESULTS, inputs, observations, resolve
-import json
+From `components/continuity/scripts` run the following with Python 3.10+
+on Linux. Only the checked-in synthetic fixtures are needed.
 
-labels = (DATA / "answers.txt").read_text().splitlines()
-for source in map(json.loads, (DATA / "results.jsonl").read_text().splitlines()):
-    runs = {r["reader"]: r["trials"] for r in observations(RESULTS)
-            if r["source"] == source["arm"]}
-    for policy in ("literal", "add", "check", "check+recover", "add+recover"):
-        correct = wrong = cross = rank = 0
-        for i, ((_, rows), label) in enumerate(zip(inputs(source), labels, strict=True)):
-            literal, order, check, recover = [runs[k][i]["ids"]
-                                             for k in ("literal", "order", "cross", "rank")]
-            ids = literal
-            if len(literal) != 1 and policy != "literal" and len(order) == 1:
-                verify = policy.startswith("check")
-                cross += verify
-                ids = order if not verify or check == order else []
-            if not literal and rows and policy.endswith("+recover") and not ids:
-                rank += 1
-                ids = recover
-            answer = resolve(ids, rows)
-            if answer and len(answer[0]) == 1:
-                correct += answer[0] == [label]
-                wrong += answer[0] != [label]
-        print(source["arm"], policy, correct, wrong, len(labels)-correct-wrong, cross, rank)
+```sh
+python3 -IB retrieval_cascade.py
+python3 -IB retrieval_cascade.py --trace --reader-ms 100
+python3 -IB retrieval_cascade_test.py
 ```
+
+Each JSON summary counts singles against the separate answer key.
+`--trace` adds per-request packet references, stage selections, reasons
+and copied proposals. These are optional suggestions only. Mandatory
+discovery stays unchanged. A missing reader, invalid selection, stale or
+out-of-scope row, or exceeded budget defers. `--calls` caps combined
+cross and rank calls per request (0–2). `--reader-ms` rejects results
+over a cumulative saved reader time. It simulates a deadline after the
+fact and does not interrupt inference or cap search time.
+
+On the 20 CPU requests, selective search tries FTS first and uses MiniLM
+only when the literal set is empty. It preserves all checked proposals
+with 7 dense searches instead of 20. The permissive policies still miss
+on request 17 but choose **different** unsupported upload limits when
+the packet order changes.
+
+| Selective search variant | Correct | Wrong | Deferred |
+|---|---:|---:|---:|
+| Checked plus recovery | 11 | 0 | 9 |
+| Drop order and its check (`recover`) | 10 | 0 | 10 |
+| Drop cross check (`add+recover`) | 12 | 1 | 7 |
+| Drop reranker (`check`) | 8 | 0 | 12 |
+| Drop dense search (FTS checked plus recovery) | 8 | 0 | 12 |
+
+The saved search, packet and literal CPU times sum to 25.8 ms for
+selective search versus 72.4 ms for MiniLM throughout, excluding setup.
+Reader time dominates. The checked selective route has 6.18 s replayed
+reader p95 (nearest rank across all requests, zero for skipped readers,
+full recorded times even for rejected outputs). Both 100 ms and 5 s
+budgets reject all seven reranker outputs, leaving eight correct singles.
+Try the cross check alone for a latency-sensitive comparison. These
+sums omit startup, fallback and contention. They cannot establish live
+latency, peak memory or cost per successful task.
+
+On the separate [24 context questions](retrieval-context.md), recovery,
+subject and context yield 10, 13 and 18 correct singles respectively.
+The strict `guard` rejects every context addition with unmatched terms,
+leaving 10. Ignoring “at” and “does” in `content` raises that to 12.
+Both defer the extra virtual tour probe. These post hoc word checks
+discard useful paraphrases. Neither can establish qualifier support.
 
 ## Isolate the operations
 
