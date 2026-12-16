@@ -101,6 +101,9 @@ trade startup delay for continued memory use.
 
 ## Next test
 
+See the [context replay and shadow protocol](retrieval-context.md) for a
+model-free comparison and a proposed prompt experiment.
+
 If approved for representative histories, run 1.7B alongside normal
 discovery without withholding evidence. Keep mandatory context, explicit
 scope and correction checks independent. Compare missed evidence and
