@@ -264,6 +264,26 @@ only to expose a suspicious mismatch for human or agent review.
 
 Before asking the user to restart a client with pending work, save its in-progress restart handoff and verify the checkpoint receipt. Include the session ID and the concrete action to resume.
 
+MCP API 146 and the matching CLI use this same marker for a planned switch
+to a fresh session of the same client. Save or update the intended in-progress
+task with a concrete next action. If the previous task finished, use the
+successor's own ID and predecessor. A completed checkpoint alone cannot
+declare a switch. Ordinary completion needs no successor.
+
+Check the MCP receipt or CLI `--output json` before recommending a switch.
+
+- `checkpoint_saved` confirms persistence.
+- `readback_verified` confirms the exact task bootstrap. Declared switches
+  request this automatically. False can also mean verification was skipped.
+- `handoff_ready` additionally requires the startup selector to choose the exact
+  saved tip by its unique restart marker without explicit selection, presence
+  or session history. A missing, superseded or competing marker fails this check.
+
+If readiness fails, inspect the current tips. Avoid resaving blindly or
+clearing another task's marker. Stop and SessionEnd recheck routing for the
+session's latest declared handoff and can emit a warning. A receipt describes
+the state at save time. Hooks cannot detect an undeclared suggestion in prose.
+
 A local-only project supports a restart handoff as soon as the client session is observed.
 Save the in-progress checkpoint with the session ID and restart flag, then read it back with
 `llewm checkpoint show CHECKPOINT_ID`. If the session is unobserved, save an ordinary

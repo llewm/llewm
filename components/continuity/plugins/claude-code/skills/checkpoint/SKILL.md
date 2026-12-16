@@ -18,6 +18,10 @@ verify_readback, request it and check readback_verified. Otherwise fetch the ful
 task bootstrap and confirm its ID and essential handoff. Confirm terminal actions
 are resolved. Report the ID and any outstanding findings.
 
+Before recommending a fresh session, save the in-progress task to resume with
+session_id, resume_after_restart=true and a concrete next action. Require
+handoff_ready=true. Explicit readback alone cannot confirm automatic startup.
+
 For rejected, ambiguous or deferred writes, missing MCP tools, or a failed readback,
 read references/recovery.md before retrying or using a fallback. Preserve the
 exact key for retries of identical content. Follow the project's decision,

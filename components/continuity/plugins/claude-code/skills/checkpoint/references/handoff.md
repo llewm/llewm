@@ -50,8 +50,8 @@ is missing, ask for it instead of inventing a task.
   keep its own task when several tasks are in progress.
 Before asking the user to restart the client with work pending (including loading a plugin or MCP server), save and verify an in-progress checkpoint describing that work and the next action, even if an earlier task was completed.
 
-- `resume_after_restart`: set to true only when this handoff requires restarting
-  this client to finish the task. Supply the observed `session_id`; Continuity
+- `resume_after_restart`: set to true for a declared fresh-session switch or
+  client restart with work pending. Require `handoff_ready=true`. Supply the observed `session_id`; Continuity
   scopes the marker to this client and local instance. A later checkpoint clears
   it unless explicitly marked again. Do not mark ordinary handoffs.
   Mark offline maintenance handoffs that require closing this client, running a

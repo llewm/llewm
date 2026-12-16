@@ -159,8 +159,8 @@ func (service Service) TrackInventory(ctx context.Context, projectID string, opt
 	if options.Filter == "" {
 		options.Filter = "all"
 	}
-	if !oneOf(options.Filter, "open", "all", "everything", "current_focus", "active", "resumable", "blocked", "anomalous", "stale", "actions") {
-		return TrackInventory{}, fmt.Errorf("track inventory filter must be open, all, everything, current_focus, active, resumable, blocked, anomalous or stale")
+	if !oneOf(options.Filter, "open", "unbound", "all", "everything", "current_focus", "active", "resumable", "blocked", "anomalous", "stale", "actions") {
+		return TrackInventory{}, fmt.Errorf("track inventory filter must be open, unbound, all, everything, current_focus, active, resumable, blocked, anomalous or stale")
 	}
 	if len(options.TaskID) > 200 {
 		return TrackInventory{}, fmt.Errorf("task ID must not exceed 200 bytes")
@@ -323,15 +323,24 @@ func (service Service) TrackInventory(ctx context.Context, projectID string, opt
 		}
 		return idi < idj
 	})
+	var unbound int
+	var example, tip string
 	filtered := items[:0]
 	for _, item := range items {
+		if item.BindingState == "unbound_task" && taskOpen(tasks[item.SelectedTaskID]) {
+			unbound++
+			if example == "" {
+				example = item.SelectedTaskID
+				tip = tasks[example].Latest.ID
+			}
+		}
 		if options.RoadmapNodeID != "" && (item.Node == nil || item.Node.ID != options.RoadmapNodeID) {
 			continue
 		}
 		if options.TaskID != "" && !inventoryHasTask(item, options.TaskID) {
 			continue
 		}
-		if options.Filter != "everything" && options.Filter != "actions" && options.TaskID == "" && finishedUnboundTask(item, tasks) {
+		if options.Filter != "everything" && options.Filter != "actions" && (options.TaskID == "" || options.Filter == "unbound") && finishedUnboundTask(item, tasks) {
 			continue
 		}
 		if options.Filter == "open" && inventoryFinished(item, tasks) {
@@ -341,7 +350,7 @@ func (service Service) TrackInventory(ctx context.Context, projectID string, opt
 			filtered = append(filtered, item)
 		}
 	}
-	result := TrackInventory{SchemaVersion: SchemaVersion, ProjectID: projectID, Filter: options.Filter, Items: []TrackInventoryItem{}, Total: len(filtered), Offset: options.Offset, Limit: options.Limit, Authority: "mixed", Disclaimer: "Roadmap, binding, checkpoint, and work item meaning is caller asserted; counts, joins, lifecycle structure, anomaly codes, ordering, and filters are deterministic observations. Resumable states are structural visibility, not selection, scheduling, or authority to execute work."}
+	result := TrackInventory{OpenUnbound: unbound, UnboundExample: example, UnboundCheckpoint: tip, SchemaVersion: SchemaVersion, ProjectID: projectID, Filter: options.Filter, Items: []TrackInventoryItem{}, Total: len(filtered), Offset: options.Offset, Limit: options.Limit, Authority: "mixed", Disclaimer: "Roadmap, binding, checkpoint, and work item meaning is caller asserted; counts, joins, lifecycle structure, anomaly codes, ordering, and filters are deterministic observations. Resumable states are structural visibility, not selection, scheduling, or authority to execute work."}
 	start := options.Offset
 	if start > len(filtered) {
 		start = len(filtered)
@@ -714,6 +723,8 @@ func finishedUnboundTask(item TrackInventoryItem, tasks map[string]inventoryTask
 
 func inventoryMatches(item TrackInventoryItem, filter string) bool {
 	switch filter {
+	case "unbound":
+		return item.BindingState == "unbound_task"
 	case "current_focus":
 		return item.CurrentFocus
 	case "active":

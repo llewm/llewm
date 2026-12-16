@@ -73,9 +73,9 @@ type BootstrapOutput struct {
 }
 
 type CheckpointInput struct {
-	VerifyReadback          bool                      `json:"verify_readback,omitempty" jsonschema:"confirm the saved ID through the current task bootstrap"`
+	VerifyReadback          bool                      `json:"verify_readback,omitempty" jsonschema:"Check task bootstrap ID"`
 	SessionID               string                    `json:"session_id,omitempty" jsonschema:"real session ID"`
-	ResumeAfterRestart      bool                      `json:"resume_after_restart,omitempty"`
+	ResumeAfterRestart      bool                      `json:"resume_after_restart,omitempty" jsonschema:"Require handoff_ready before switching sessions"`
 	TaskID                  string                    `json:"task_id"`
 	PredecessorCheckpointID string                    `json:"predecessor_checkpoint_id,omitempty"`
 	ReviewsTaskID           string                    `json:"reviews_task_id,omitempty" jsonschema:"task this work reviews or repairs"`
@@ -98,17 +98,16 @@ type CheckpointInput struct {
 }
 
 type CheckpointOutput struct {
-	ReadbackVerified bool                `json:"readback_verified,omitempty"`
-	ReadbackNotice   string              `json:"readback_notice,omitempty"`
-	ID               string              `json:"id" jsonschema:"created checkpoint identifier"`
-	Deferred         bool                `json:"deferred,omitempty" jsonschema:"checkpoint was not saved; a device-local recovery envelope was staged for a current writer"`
-	RecoveryID       string              `json:"recovery_id,omitempty" jsonschema:"device-local recovery envelope to apply after restart"`
-	RecoveryNotice   string              `json:"recovery_notice,omitempty" jsonschema:"required recovery procedure when deferred is true"`
-	CarriedForward   []checkpoint.Action `json:"carried_forward" jsonschema:"unresolved predecessor actions carried into this checkpoint"`
-	Reconciled       []checkpoint.Action `json:"reconciled" jsonschema:"predecessor actions atomically completed or superseded by this checkpoint"`
-	ActionCreated    bool                `json:"action_created" jsonschema:"whether this nonterminal checkpoint created an open next action"`
-	SessionLease     string              `json:"session_lease,omitempty"`
-	Lease            *lease.Stamp        `json:"lease,omitempty" jsonschema:"which lease the checkpoint was written under: leased, unleased, or lapsed (you presented a token that no longer holds); set when the checkpoint has a task_id"`
+	app.CheckpointReceipt
+	ID             string              `json:"id" jsonschema:"created checkpoint identifier"`
+	Deferred       bool                `json:"deferred,omitempty" jsonschema:"checkpoint was not saved; a device-local recovery envelope was staged for a current writer"`
+	RecoveryID     string              `json:"recovery_id,omitempty" jsonschema:"device-local recovery envelope to apply after restart"`
+	RecoveryNotice string              `json:"recovery_notice,omitempty" jsonschema:"required recovery procedure when deferred is true"`
+	CarriedForward []checkpoint.Action `json:"carried_forward" jsonschema:"unresolved predecessor actions carried into this checkpoint"`
+	Reconciled     []checkpoint.Action `json:"reconciled" jsonschema:"predecessor actions atomically completed or superseded by this checkpoint"`
+	ActionCreated  bool                `json:"action_created" jsonschema:"whether this nonterminal checkpoint created an open next action"`
+	SessionLease   string              `json:"session_lease,omitempty"`
+	Lease          *lease.Stamp        `json:"lease,omitempty" jsonschema:"which lease the checkpoint was written under: leased, unleased, or lapsed (you presented a token that no longer holds); set when the checkpoint has a task_id"`
 	// UnnarratedCommits is machine-observed narrative coverage; it never blocks the checkpoint.
 	UnnarratedCommits []worknarrative.UnnarratedCommit `json:"unnarrated_commits,omitempty" jsonschema:"the engineer's recent commits (last 14 days) that no narrative describes; record one per commit with continuity_narrative_record and commit"`
 	// ResearchCapture compares bounded discovery activity with task-linked durable output.
@@ -278,12 +277,12 @@ type WorkInput struct {
 	CheckpointID       string `json:"checkpoint_id,omitempty"`
 	TaskID             string `json:"task_id,omitempty"`
 	SessionID          string `json:"session_id,omitempty"`
-	List               string `json:"list,omitempty" jsonschema:"current (default), open, active, next, blocked, stale, actions, all, or everything"`
+	List               string `json:"list,omitempty" jsonschema:"current (default), open, active, next, blocked, stale, unbound, actions, all, or everything"`
 	Identifier         string `json:"identifier,omitempty" jsonschema:"item: node or task ID"`
 	Scope              string `json:"scope,omitempty" jsonschema:"check: current (default) or all"`
 	RemindAfterSeconds int64  `json:"remind_after_seconds,omitempty"`
 	RemindAfterEvents  int    `json:"remind_after_events,omitempty"`
-	Filter             string `json:"filter,omitempty" jsonschema:"inventory: open, all, everything (adds finished unbound tasks), current_focus, active, resumable, blocked, anomalous, stale, or actions"`
+	Filter             string `json:"filter,omitempty" jsonschema:"inventory: open, unbound, all, everything (adds finished unbound tasks), current_focus, active, resumable, blocked, anomalous, stale, or actions"`
 	RoadmapNodeID      string `json:"roadmap_node_id,omitempty"`
 	Offset             int    `json:"offset,omitempty"`
 	RefLimit           int    `json:"ref_limit,omitempty"`
@@ -765,7 +764,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			report, err := usage.Reporter{DB: application.DB, ProjectID: application.ProjectID, Prices: usage.Prices{Overrides: application.Config.Usage.Prices}}.Report(ctx, options)
 			return nil, report, err
 		})
-	addTool(server, &mcp.Tool{Name: "continuity_work", Description: "Read work views; task, node and action statuses remain separate."},
+	addTool(server, &mcp.Tool{Name: "continuity_work", Description: "Read task, node and action state."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input WorkInput) (*mcp.CallToolResult, WorkResult, error) {
 			var result WorkResult
 			var err error
@@ -868,7 +867,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			}
 			return nil, BootstrapOutput{Markdown: markdown, RuntimeWarning: warning}, nil
 		})
-	addTool(server, &mcp.Tool{Name: "continuity_checkpoint", Description: "Save handoff and reconcile actions; dry_run previews budgets. Stale writes stage recovery."},
+	addTool(server, &mcp.Tool{Name: "continuity_checkpoint", Description: "Save checkpoint and reconcile actions. dry_run previews budgets."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input CheckpointInput) (*mcp.CallToolResult, CheckpointOutput, error) {
 			value := checkpoint.Checkpoint{
 				SessionID: input.SessionID, TaskID: input.TaskID, PredecessorCheckpointID: input.PredecessorCheckpointID, ReviewsTaskID: input.ReviewsTaskID, RequestKey: input.RequestKey, Task: input.Task,
@@ -915,16 +914,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			unlinked := unlinkedRecords(ctx, application.DB, application.ProjectID, value.TaskID, ledger.written(), value.EvidenceRefs)
 			ledger.saved(value.TaskID)
 			out := CheckpointOutput{ID: created.Checkpoint.ID, Lease: created.Lease, SessionLease: created.SessionLease, CarriedForward: created.CarriedForward, Reconciled: created.Reconciled, ActionCreated: created.ActionCreated, UnnarratedCommits: application.UnnarratedCommits(ctx), ResearchCapture: application.ResearchCapture(ctx, value), UnlinkedRecords: unlinked}
-			if input.VerifyReadback {
-				packet, readErr := application.Bootstrap.BuildSelected(ctx, application.ProjectID, application.Root, application.Config.Project.Name, checkpoint.Selection{TaskID: value.TaskID})
-				saved := created.Checkpoint
-				recovered := packet.Checkpoint
-				if readErr == nil && recovered != nil && recovered.ID == saved.ID && recovered.TaskID == saved.TaskID && recovered.Task == saved.Task && recovered.Status == saved.Status && recovered.NextAction == saved.NextAction {
-					out.ReadbackVerified = true
-				} else {
-					out.ReadbackNotice = "Checkpoint saved. Task bootstrap did not confirm its handoff; inspect the current tip before another write."
-				}
-			}
+			out.CheckpointReceipt = application.CheckpointReceipt(ctx, created.Checkpoint, input.VerifyReadback)
 			return nil, out, nil
 		})
 	addTool(server, &mcp.Tool{Name: "continuity_checkpoint_actions", Description: "List task's unresolved actions; select task_id or all when ambiguous."},

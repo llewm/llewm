@@ -102,7 +102,7 @@ var errTerminalQuit = errors.New("quit")
 
 var terminalTopViews = []string{"tracks", "timeline", "decisions", "ideas", "history", "project", "checkpoints", "health", "releases"}
 var terminalViewTitles = map[string]string{"tracks": "Tracks", "timeline": "Timeline", "decisions": "Decisions", "ideas": "Work items", "history": "History", "project": "Project", "checkpoints": "Checkpoints", "health": "Health", "releases": "Releases"}
-var terminalFilters = []string{"open", "current", "active", "next", "blocked", "stale", "all", "everything", "actions"}
+var terminalFilters = []string{"open", "current", "active", "next", "blocked", "stale", "all", "everything", "actions", "unbound"}
 var terminalKinds = []string{"", "checkpoint", "roadmap_revision", "work_item", "task_transition", "activity_event"}
 
 // terminalLevel is one drilled-in screen above a top-level view.
@@ -990,6 +990,9 @@ func (v *terminalView) rows(width int) []string {
 			}
 			glyph := statusGlyph(status)
 			var right []string
+			if item.BindingState == "unbound_task" {
+				right = append(right, "unbound")
+			}
 			if i == v.currentTrack {
 				glyph = latestCheckpointGlyph
 				right = append(right, "latest checkpoint")
@@ -1238,6 +1241,9 @@ func (v *terminalView) context() string {
 	switch v.view {
 	case "tracks":
 		summary := fmt.Sprintf("Tracks · filter %s · %d of %d", v.filter, len(v.work.Items), v.work.InventoryTotal)
+		if v.work.OpenUnbound > 0 {
+			summary += fmt.Sprintf(" · %d unbound (f)", v.work.OpenUnbound)
+		}
 		if line := v.currentLine(); line != "" {
 			return summary + " · " + line
 		}
@@ -1396,13 +1402,13 @@ var terminalHelp = []string{
 	"↑ ↓ Home End      select",
 	"→ l or Space      open the selection: history, record, links, topic, or a chosen plan",
 	"p                 toggle the selected track's plan open/closed (Tracks)",
-	"◉                 the track being worked on now (Tracks; bold row and header)",
+	"◉                 latest saved checkpoint (separate from plan progress)",
 	"/                 search history (within the open topic)",
 	"← h Backspace Esc back",
 	"[ ]               previous / next plan revision",
 	"PgUp PgDn         scroll detail",
 	"z or Enter        toggle full-screen detail",
-	"f                 cycle track filter (Tracks)",
+	"f                 cycle track filter, including unbound tasks (Tracks)",
 	"f                 cycle work item status (Work items)",
 	"k                 cycle event kind (Timeline) or claim kind (History)",
 	"n p               next / previous page (Timeline, Decisions, History, Checkpoints)",

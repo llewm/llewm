@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/llewm/llewm/components/continuity/internal/authorship"
@@ -135,6 +136,9 @@ func (a *App) SaveCheckpoint(ctx context.Context, candidate checkpoint.Checkpoin
 // MarkRestartResume binds an explicit restart handoff to the current local
 // instance and observed client. Never infer it from next-action prose.
 func (a *App) MarkRestartResume(ctx context.Context, candidate *checkpoint.Checkpoint) error {
+	if strings.TrimSpace(candidate.TaskID) == "" {
+		return fmt.Errorf("restart handoff requires a task ID")
+	}
 	instance, client := restartScope(ctx, a.DB, a.ProjectID, candidate.SessionID)
 	if instance == "" || client == "" {
 		return fmt.Errorf("restart handoff requires a locally observed client session; for explicit recovery save without resume_after_restart and use llewm bootstrap --task-id TASK_ID after restart")

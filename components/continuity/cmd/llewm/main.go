@@ -180,7 +180,7 @@ func workCommand() *cobra.Command {
 	var listView string
 	var listLimit int
 	var listOutput string
-	list := &cobra.Command{Use: "list", Short: "List open, current, active, next, blocked, stale, actions, all, or everything work", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	list := &cobra.Command{Use: "list", Short: "List open, current, active, next, blocked, stale, unbound, actions, all, or everything work", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		return withApp(cmd, func(application *app.App) error {
 			result, err := application.Work.List(cmd.Context(), application.ProjectID, listView, listLimit)
 			if err != nil {
@@ -215,7 +215,7 @@ func workCommand() *cobra.Command {
 			return err
 		})
 	}}
-	list.Flags().StringVar(&listView, "view", "current", "open, current, active, next, blocked, stale, actions, all or everything")
+	list.Flags().StringVar(&listView, "view", "current", "open, current, active, next, blocked, stale, unbound, actions, all or everything")
 	list.Flags().IntVar(&listLimit, "limit", workstate.DefaultLimit, "maximum tracks and ready items returned (1-100)")
 	list.Flags().StringVar(&listOutput, "output", "text", "text or json")
 
@@ -304,7 +304,7 @@ func workCommand() *cobra.Command {
 			return nil
 		})
 	}}
-	inventoryCommand.Flags().StringVar(&inventoryOptions.Filter, "filter", "all", "open, all, everything, current_focus, active, resumable, blocked, anomalous, stale, or actions")
+	inventoryCommand.Flags().StringVar(&inventoryOptions.Filter, "filter", "all", "open, unbound, all, everything, current_focus, active, resumable, blocked, anomalous, stale, or actions")
 	inventoryCommand.Flags().StringVar(&inventoryOptions.RoadmapNodeID, "node", "", "exact roadmap node identifier")
 	inventoryCommand.Flags().IntVar(&inventoryOptions.Offset, "offset", 0, "zero-based result offset")
 	inventoryCommand.Flags().IntVar(&inventoryOptions.Limit, "limit", roadmap.DefaultTrackInventoryLimit, "maximum tracks returned")
@@ -370,6 +370,15 @@ func writeWorkItemDetail(cmd *cobra.Command, item roadmap.TrackInventoryItem) {
 		fmt.Fprintln(cmd.OutOrStdout(), "Checkpoint: none recorded")
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "State: current=%t active=%t blocked=%t resumable=%t\nActions: %d unresolved\nWork items: %d pending, %d accepted\n", item.CurrentFocus, item.Active, item.Blocked, item.Resumable, item.UnresolvedActionCount, item.PendingWorkItems, item.AcceptedWorkItems)
+	if item.BindingState == "unbound_task" && item.LatestCheckpoint != nil && item.LatestCheckpoint.Status != "completed" {
+		fmt.Fprintln(cmd.OutOrStdout(), "Review: compare this checkpoint with the reviewed plan before adding a track or binding. Check each action against later evidence before superseding it.")
+		for _, action := range item.Actions {
+			fmt.Fprintf(cmd.OutOrStdout(), "Action: %s from checkpoint:%s\n", action.ID, action.SourceCheckpointID)
+		}
+		if item.ActionsTruncated {
+			fmt.Fprintf(cmd.OutOrStdout(), "More actions: llewm checkpoint actions --task-id %s\n", item.SelectedTaskID)
+		}
+	}
 	if len(item.ResumableReasons) > 0 {
 		fmt.Fprintf(cmd.OutOrStdout(), "Resumable reasons: %s\n", strings.Join(item.ResumableReasons, ", "))
 	}
@@ -1750,6 +1759,11 @@ func hookCommand() *cobra.Command {
 						},
 					})
 				}
+				if strings.EqualFold(event.EventType, "stop") || strings.EqualFold(event.EventType, "sessionend") {
+					if warning := application.HandoffWarning(cmd.Context(), event.SessionID); warning != "" {
+						return writeJSON(cmd.OutOrStdout(), map[string]string{"systemMessage": warning})
+					}
+				}
 				if strings.EqualFold(event.EventType, "posttooluse") {
 					policy := checkpoint.ReminderPolicy{
 						MaxAgeSeconds: application.Config.CheckpointReminder.RemindAfterSeconds,
@@ -1857,8 +1871,13 @@ func checkpointCommand() *cobra.Command {
 				}
 				created, err := application.SaveCheckpointWithReconciliation(cmd.Context(), value, reconciliation)
 				if err == nil {
+					var receipt app.CheckpointReceipt
+					if format == "json" || resumeAfterRestart {
+						receipt = application.CheckpointReceipt(cmd.Context(), created.Checkpoint, false)
+					}
 					if format == "json" {
 						return writeJSON(cmd.OutOrStdout(), struct {
+							app.CheckpointReceipt
 							ID                string                           `json:"id"`
 							CarriedForward    []checkpoint.Action              `json:"carried_forward"`
 							Reconciled        []checkpoint.Action              `json:"reconciled"`
@@ -1867,9 +1886,17 @@ func checkpointCommand() *cobra.Command {
 							SessionLease      string                           `json:"session_lease,omitempty"`
 							UnnarratedCommits []worknarrative.UnnarratedCommit `json:"unnarrated_commits,omitempty"`
 							ResearchCapture   *researchcapture.Report          `json:"research_capture,omitempty"`
-						}{created.Checkpoint.ID, created.CarriedForward, created.Reconciled, created.ActionCreated, created.Lease, created.SessionLease, application.UnnarratedCommits(cmd.Context()), application.ResearchCapture(cmd.Context(), value)})
+						}{receipt, created.Checkpoint.ID, created.CarriedForward, created.Reconciled, created.ActionCreated, created.Lease, created.SessionLease, application.UnnarratedCommits(cmd.Context()), application.ResearchCapture(cmd.Context(), value)})
 					}
 					fmt.Fprintln(cmd.OutOrStdout(), created.Checkpoint.ID)
+					if resumeAfterRestart {
+						fmt.Fprintf(cmd.ErrOrStderr(), "checkpoint_saved=%t readback_verified=%t handoff_ready=%t\n", receipt.CheckpointSaved, receipt.ReadbackVerified, receipt.HandoffReady)
+					}
+					for _, notice := range []string{receipt.ReadbackNotice, receipt.HandoffNotice} {
+						if notice != "" {
+							fmt.Fprintln(cmd.ErrOrStderr(), notice)
+						}
+					}
 					if line := researchcapture.Line(application.ResearchCapture(cmd.Context(), value)); line != "" {
 						fmt.Fprintln(cmd.OutOrStdout(), line)
 					}

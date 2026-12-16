@@ -101,3 +101,58 @@ func TestRestartCheckpointReleasesLeaseWithoutCompletingTask(t *testing.T) {
 		t.Fatalf("fresh session did not recover ownership: %s", output)
 	}
 }
+
+func TestFreshHandoffReceiptAndCloseWarning(t *testing.T) {
+	testProject(t)
+	runCLI(t, "", "init")
+	runCLI(t, "", "checkpoint", "create", "--task-id", "older", "--task", "Older", "--next", "Continue older work")
+	save := func(session, task string) string {
+		runCLI(t, `{"session_id":"`+session+`","hook_event_name":"SessionStart","source":"startup"}`, "hook", "codex")
+		return runCLI(t, "", "checkpoint", "create", "--task-id", task, "--task", task, "--next", "Inspect saved results", "--session", session, "--resume-after-restart", "--output", "json")
+	}
+	first := save("before", "successor")
+	for _, want := range []string{`"checkpoint_saved": true`, `"readback_verified": true`, `"handoff_ready": true`, "work list --view unbound"} {
+		if !strings.Contains(first, want) {
+			t.Fatalf("missing %s: %s", want, first)
+		}
+	}
+	if got := runCLI(t, `{"session_id":"fresh","hook_event_name":"SessionStart","source":"startup"}`, "hook", "codex"); !strings.Contains(got, taskTip(t, "successor")) {
+		t.Fatal(got)
+	}
+	second := save("rival", "competing")
+	for _, want := range []string{`"readback_verified": true`, `"handoff_ready": false`, "Automatic handoff unconfirmed"} {
+		if !strings.Contains(second, want) {
+			t.Fatal(second)
+		}
+	}
+	if got := runCLI(t, `{"session_id":"before","hook_event_name":"Stop"}`, "hook", "codex"); !strings.Contains(got, "Automatic handoff unconfirmed") {
+		t.Fatal(got)
+	}
+}
+
+func TestOpenUnboundOutsideEmptyFocus(t *testing.T) {
+	testProject(t)
+	runCLI(t, "", "init")
+	runCLI(t, "", "roadmap", "node", "--id", "track", "--title", "Proposed", "--status", "proposed", "--source-path", "AGENTS.md")
+	tip := strings.TrimSpace(runCLI(t, "", "checkpoint", "create", "--task-id", "missing", "--task", "Review passages", "--next", "Check sources"))
+	runCLI(t, "", "checkpoint", "create", "--task-id", "side", "--task", "Qualification", "--status", "completed", "--next", "Finished")
+	for _, args := range [][]string{{"work", "check"}, {"work", "--summary"}} {
+		got := runCLI(t, "", append(args, "--output", "json")...)
+		for _, want := range []string{"open_tasks_outside_focus", "task:missing", "checkpoint:" + tip, "1 open unbound"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %s in %s", want, got)
+			}
+		}
+	}
+	if got := runCLI(t, "", "work", "show", "task:missing"); !strings.Contains(got, "from checkpoint:"+tip) {
+		t.Fatal(got)
+	}
+	if got := runCLI(t, "", "work", "list", "--view", "unbound", "--output", "json"); !strings.Contains(got, tip) || strings.Contains(got, `"side"`) {
+		t.Fatal(got)
+	}
+	runCLI(t, "", "roadmap", "node", "--id", "track", "--title", "Reviewed", "--status", "active", "--source-path", "AGENTS.md")
+	runCLI(t, "", "roadmap", "link", "--kind", "task", "--node", "track", "--task", "missing", "--reason", "Reviewed evidence", "--request-key", "bind")
+	if got := runCLI(t, "", "work", "check"); strings.Contains(got, "open_tasks_outside_focus") || !strings.Contains(got, "missing_track_plan") {
+		t.Fatal(got)
+	}
+}

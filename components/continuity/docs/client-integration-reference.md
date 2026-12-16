@@ -389,7 +389,7 @@ See the [switching summary](roadmap.md#productive-switching) and
 `llewm work`, `work --summary`, `work show`, and the other corresponding subcommands. Use
 `--output json` for machine output; Continuity removed its `--json` aliases in
 6e2. `work list --view` includes `open`, `current`, `active`, `next`, `blocked`, `stale`,
-`all`, and `everything` (also includes finished tasks without a roadmap node).
+`actions`, `unbound` (open tasks without a roadmap node, API 146), `all`, and `everything` (also includes finished tasks without a roadmap node).
 `work show ID` accepts `node:` and `task:` prefixes to resolve ambiguity.
 At MCP API 129, `open` lists unfinished tracks including proposals and deferred
 work. Track lists sort current work, active, blocked, next/resumable, proposed,

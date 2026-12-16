@@ -53,6 +53,11 @@ Use `f` to reach `all` for finished tracks or `everything` to also include finis
 tasks without a roadmap node. The latest project-wide checkpoint's visible track
 is initially selected and highlighted. This is saved history, not the current task of every session.
 
+Tracks shows a project-wide count of open unbound tasks. Press `f` to
+cycle to `unbound`, then inspect the selected task's checkpoint and actions.
+The latest checkpoint marker indicates saved activity. Plan counts come
+from plan records and can lag behind that activity.
+
 The `actions` filter shows tracks whose selected task has unresolved checkpoint
 actions. Rows show the selected task's saved checkpoint status when available,
 otherwise the roadmap status or binding state. Detail labels roadmap state as

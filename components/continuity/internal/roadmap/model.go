@@ -116,17 +116,21 @@ type TrackInventoryOptions struct {
 }
 
 type TrackInventory struct {
-	SchemaVersion int                  `json:"schema_version"`
-	ProjectID     string               `json:"project_id"`
-	Filter        string               `json:"filter"`
-	Items         []TrackInventoryItem `json:"items"`
-	Total         int                  `json:"total"`
-	Offset        int                  `json:"offset"`
-	Limit         int                  `json:"limit"`
-	Omitted       int                  `json:"omitted"`
-	Truncated     bool                 `json:"truncated"`
-	Authority     string               `json:"authority"`
-	Disclaimer    string               `json:"disclaimer"`
+	// Project-wide, before filters and pagination. Keep one evidence link.
+	OpenUnbound       int                  `json:"open_unbound,omitempty"`
+	UnboundExample    string               `json:"unbound_example,omitempty"`
+	UnboundCheckpoint string               `json:"unbound_checkpoint,omitempty"`
+	SchemaVersion     int                  `json:"schema_version"`
+	ProjectID         string               `json:"project_id"`
+	Filter            string               `json:"filter"`
+	Items             []TrackInventoryItem `json:"items"`
+	Total             int                  `json:"total"`
+	Offset            int                  `json:"offset"`
+	Limit             int                  `json:"limit"`
+	Omitted           int                  `json:"omitted"`
+	Truncated         bool                 `json:"truncated"`
+	Authority         string               `json:"authority"`
+	Disclaimer        string               `json:"disclaimer"`
 }
 
 // TrackReconciliationPlanOptions selects either a bounded discovery view or one

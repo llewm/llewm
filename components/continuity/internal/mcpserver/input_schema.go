@@ -102,9 +102,9 @@ func inputSchema[T any]() *jsonschema.Schema {
 		p["remind_after_seconds"].Minimum = ptr(float64(0))
 		p["remind_after_events"].Minimum, p["remind_after_events"].Maximum = ptr(float64(0)), ptr(float64(checkpoint.MaxReminderEvents))
 		enum(p["view"], "", "pulse", "summary", "list", "item", "check", "freshness", "inventory")
-		enum(p["list"], "", "current", "open", "active", "next", "blocked", "stale", "actions", "all", "everything")
+		enum(p["list"], "", "current", "open", "active", "next", "blocked", "stale", "unbound", "actions", "all", "everything")
 		enum(p["scope"], "", "current", "all")
-		enum(p["filter"], "", "open", "all", "everything", "current_focus", "active", "resumable", "blocked", "anomalous", "stale", "actions")
+		enum(p["filter"], "", "open", "all", "everything", "current_focus", "active", "resumable", "blocked", "anomalous", "stale", "unbound", "actions")
 	case PresenceInput:
 		// Nonpositive limits intentionally select the default in the service.
 		p["limit"].Maximum = ptr(float64(presence.MaxLimit))

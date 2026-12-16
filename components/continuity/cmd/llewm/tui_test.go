@@ -705,6 +705,7 @@ func TestTUINamesACurrentTaskOutsideTheFilter(t *testing.T) {
 
 func TestTUIFilterBarVisibleAtMinimumSize(t *testing.T) {
 	view, source := newFakeTerminal(t)
+	source.work.OpenUnbound = 3
 	source.current = &checkpoint.Checkpoint{TaskID: strings.Repeat("long-task-name-", 12), Status: "in_progress", CreatedAt: time.Now()}
 	if err := view.load(context.Background()); err != nil {
 		t.Fatal(err)
@@ -723,8 +724,11 @@ func TestTUIFilterBarVisibleAtMinimumSize(t *testing.T) {
 			t.Fatalf("filter bar lacks emphasis: %v", attrs)
 		}
 	}
+	if !strings.Contains(view.context(), "3 unbound (f)") {
+		t.Fatal(view.context())
+	}
 	check("FILTER: open  [f: change]")
-	for _, want := range []string{"current", "active", "next", "blocked", "stale", "all", "everything", "actions", "open"} {
+	for _, want := range []string{"current", "active", "next", "blocked", "stale", "all", "everything", "actions", "unbound", "open"} {
 		if err := press(t, view, 'f'); err != nil {
 			t.Fatal(err)
 		}

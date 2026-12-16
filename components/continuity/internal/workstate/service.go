@@ -57,7 +57,7 @@ func (service Service) Summary(ctx context.Context, projectID string, limit int)
 		ready = ready[:limit]
 	}
 	allItems := inventory.Items
-	allFindings := findingsFor(allItems)
+	allFindings := inventoryFindings(inventory)
 	items := allItems
 	if len(items) > limit {
 		items = items[:limit]
@@ -114,7 +114,7 @@ func (service Service) Check(ctx context.Context, projectID, scope string, limit
 	if err != nil {
 		return Check{}, err
 	}
-	findings := findingsFor(inventory.Items)
+	findings := inventoryFindings(inventory)
 	total := len(findings)
 	findingsTruncated := false
 	if len(findings) > limit {
@@ -139,6 +139,7 @@ func (service Service) List(ctx context.Context, projectID, view string, limit i
 	}
 	filters := map[string]string{
 		"open":    "open",
+		"unbound": "unbound",
 		"current": "current_focus",
 		"active":  "active",
 		"next":    "resumable",
@@ -151,7 +152,7 @@ func (service Service) List(ctx context.Context, projectID, view string, limit i
 	}
 	filter, ok := filters[view]
 	if !ok {
-		return List{}, fmt.Errorf("work view must be open, current, active, next, blocked, stale, actions, all, or everything")
+		return List{}, fmt.Errorf("work view must be open, unbound, current, active, next, blocked, stale, actions, all, or everything")
 	}
 	limit, err := boundedLimit(limit)
 	if err != nil {
@@ -162,7 +163,7 @@ func (service Service) List(ctx context.Context, projectID, view string, limit i
 		return List{}, err
 	}
 	result := List{
-		SchemaVersion: SchemaVersion, ProjectID: projectID, View: view, Items: inventory.Items,
+		SchemaVersion: SchemaVersion, ProjectID: projectID, View: view, OpenUnbound: inventory.OpenUnbound, Items: inventory.Items,
 		ReadyItems: []trackplan.ReadyItem{}, InventoryTotal: inventory.Total, InventoryOmitted: inventory.Omitted,
 		Truncated: inventory.Truncated, Authority: "mixed",
 		Disclaimer: "Work views are deterministic projections of saved roadmap, task, checkpoint, work item, task transition, and plan records. They do not select, schedule, repair, delegate, or execute work.",
@@ -278,6 +279,18 @@ func boundedLimit(limit int) (int, error) {
 	return limit, nil
 }
 
+// Keep the warning visible even when the focus page is empty or full.
+func inventoryFindings(inv roadmap.TrackInventory) []Finding {
+	findings := findingsFor(inv.Items)
+	if inv.Filter != "current_focus" || inv.OpenUnbound == 0 {
+		return findings
+	}
+	warning := Finding{Code: "open_tasks_outside_focus", Severity: "warning", TaskID: inv.UnboundExample, CheckpointID: inv.UnboundCheckpoint,
+		SourceRefs: []string{"task:" + inv.UnboundExample, "checkpoint:" + inv.UnboundCheckpoint},
+		Summary:    fmt.Sprintf("%d open unbound task(s) outside focus. Review llewm work list --view unbound and llewm work show task:%s before updating bindings, plans or actions.", inv.OpenUnbound, inv.UnboundExample)}
+	return append([]Finding{warning}, findings...)
+}
+
 func findingsFor(items []roadmap.TrackInventoryItem) []Finding {
 	findings := []Finding{}
 	for _, item := range items {
@@ -343,7 +356,7 @@ func findingSummary(code string) string {
 		"roadmap_checkpoint_status": "The recorded roadmap and selected checkpoint statuses differ.",
 		"roadmap_terminal_task":     "An active roadmap node has a selected task whose latest checkpoint is completed.",
 		"stale_task_binding":        "The active task binding references an older roadmap-node revision.",
-		"task_without_roadmap_node": "The recorded task is not associated with a roadmap node; bind it with llewm roadmap link --kind task.",
+		"task_without_roadmap_node": "Review the task checkpoint and open actions against the latest reviewed plan. Confirm the appropriate track before creating a binding or superseding actions.",
 		"work_on_inactive_node":     "Work is underway (an open task or an accepted or active plan) on a roadmap node that is still deferred or proposed; record the node as active.",
 		"terminal_selection":        "Managed lifecycle state and the selected checkpoint terminal state disagree.",
 		"terminal_task_open_action": "A completed checkpoint still has an unresolved checkpoint action.",

@@ -76,6 +76,14 @@ func TestRestartHandoffPersistsAndClearsAtNextTip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !a.freshHandoff(ctx, first) {
+		t.Fatal("saved handoff not ready")
+	}
+	missing := first
+	missing.RestartResume = nil
+	if a.freshHandoff(ctx, missing) {
+		t.Fatal("unmarked handoff ready")
+	}
 	selectFor := func(session string) *bootstrap.Choice {
 		return chooseTask(ctx, db, project.Repositories{}, id, session, checkpoint.Selection{}, time.Now().UTC())
 	}
@@ -99,6 +107,9 @@ func TestRestartHandoffPersistsAndClearsAtNextTip(t *testing.T) {
 	_, err = service.Create(ctx, checkpoint.Checkpoint{ProjectID: id, TaskID: "restart", PredecessorCheckpointID: first.ID, SessionID: "new", Task: "Restart", NextAction: "Continue"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if a.freshHandoff(ctx, first) {
+		t.Fatal("superseded checkpoint ready")
 	}
 	if got := selectFor("other-client"); got == nil || got.Rule != bootstrap.RuleAmbiguous {
 		t.Fatalf("marker not cleared: %+v", got)

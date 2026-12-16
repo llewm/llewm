@@ -45,6 +45,23 @@ actions and roadmap/task lifecycle differences.
 They do not complete a plan item, bind a task, disposition a work item, revise a
 roadmap, or repair lineage. Preserve their authority and truncation when reporting.
 
+The default check and summary include `open_tasks_outside_focus` when open
+tasks lack roadmap nodes, even with zero accepted or active tracks. The
+warning counts all such tasks before pagination and links one example and
+its checkpoint. Focus counts still describe only the selected roadmap scope.
+Structured checkpoint receipts point to the same review via `work_notice`.
+
+1. Run `llewm work list --view unbound` or page through
+   `llewm work inventory --filter unbound` with `--offset`.
+2. Open `llewm work show task:TASK_ID` and compare the checkpoint and action
+   IDs with the reviewed plan and later evidence. Use `llewm work check --scope all`
+   to inspect bindings and proposed or outdated plans beyond current focus.
+3. Confirm the intended track before adding a missing node or task link.
+   Review plan revisions separately. Only the owning task should supersede
+   an obsolete action, with the replacement evidence and a reason.
+4. Repeat the check. A binding clears the unbound warning for that task while
+   independent plan findings can remain.
+
 A completed task can legitimately leave a broader roadmap direction unfinished.
 Missing pre-adoption semantic history does not imply that earlier work never
 happened. Keep original observations and append attributable corrections.

@@ -1637,7 +1637,7 @@ func TestMCPStdio(t *testing.T) {
 		t.Fatalf("terminal checkpoint save: %v %#v", err, terminalResult)
 	}
 	terminalBody, _ := json.Marshal(terminalResult.StructuredContent)
-	if !strings.Contains(string(terminalBody), `"readback_verified":true`) || !strings.Contains(string(terminalBody), `"action_created":false`) || !strings.Contains(string(terminalBody), `"status":"completed"`) {
+	if !strings.Contains(string(terminalBody), `"checkpoint_saved":true`) || !strings.Contains(string(terminalBody), `"handoff_ready":false`) || !strings.Contains(string(terminalBody), `"readback_verified":true`) || !strings.Contains(string(terminalBody), `"action_created":false`) || !strings.Contains(string(terminalBody), `"status":"completed"`) {
 		t.Fatalf("terminal checkpoint did not reconcile atomically: %s", terminalBody)
 	}
 	actionsResult, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "continuity_checkpoint_actions", Arguments: map[string]any{"task_id": "mcp-smoke"}})
