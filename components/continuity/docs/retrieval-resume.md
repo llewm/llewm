@@ -51,3 +51,25 @@ both a nonexistent claim and a claim seeded only in the second project.
 This exercises separate project roots, not shared-database isolation.
 The scorer checks evidence coverage and conflicting notes, not the quality
 of an agent's answer. Token use, savings and real task outcomes remain unknown.
+
+## Repeated evidence within a session
+
+Run `python3 -IB scripts/retrieval_delivery.py` and
+`python3 -IB scripts/retrieval_delivery_test.py`. The offline ledger takes
+the actual expanded batch decision and simulates client receipts. It
+never removes output. It compares only the exact serialized show item,
+including provenance and qualifiers, at the same revision and field
+coverage. A complete show item covers only that representation. It says
+nothing about omitted canonical fields or other sources.
+
+The caller supplies the project, session, task, agent, context generation
+and expiry clock. Advance the generation on compaction, restart or task
+change, including a return to an earlier task. A later uncertain read of
+the same ref invalidates the prior receipt. Mandatory context always passes
+through. A digest, snippet or delivery without acknowledgment earns no
+credit. The experiment assumes honest simulated receipts and fresh candidate
+reads. It cannot determine what a real client still holds.
+
+One run identified 300 repeated bytes in one acknowledged repeat and zero
+false suppressions across 18 negative cases. These are compact JSON item
+bytes, separate from the CLI stdout totals above. No call was avoided.
