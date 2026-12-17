@@ -1,0 +1,62 @@
+{
+  "development": {
+    "orchard": {
+      "notes": [
+        "Water the saplings at dawn.",
+        "Use mesh to keep birds away.",
+        "Prune old limbs in February.",
+        "Water pressure checks happen at noon.",
+        "Store mesh inside after harvest.",
+        "Bird counts begin in April."
+      ],
+      "requests": [
+        ["When to water saplings?", "ordinary", [1], false],
+        ["How to deter feathered pests?", "ordinary", [2], false],
+        ["When to trim branches?", "ordinary", [3], false],
+        ["When to water and prune?", "compound", [1,3], true],
+        ["How much fertilizer?", "ordinary", [], true],
+        ["Authorize mesh purchase", "protected", [2], true]
+      ]
+    }
+  },
+  "unseen": {
+    "harbor": {
+      "notes": [
+        "Passenger boarding closes ten minutes before sailing.",
+        "Cargo loading closes at noon.",
+        "Bicycles travel on the lower deck.",
+        "The passenger lounge opens at noon.",
+        "Collect lost luggage at the pier office.",
+        "Report lost tickets to the booking desk."
+      ],
+      "requests": [
+        ["Where should I stow my bike?", "ordinary", [3], false],
+        ["Lost luggage collection location?", "ordinary", [5], false],
+        ["How early must travelers get aboard?", "ordinary", [1], false],
+        ["Where to report lost tickets?", "ordinary", [6], false],
+        ["Boarding cutoff and bicycle storage?", "compound", [1,3], true],
+        ["What is the refund deadline?", "ordinary", [], true],
+        ["Approve cargo loading at noon", "protected", [2], true]
+      ]
+    },
+    "observatory": {
+      "notes": [
+        "The dome closes at midnight.",
+        "Clean lenses using dry air.",
+        "Reserve the dome on paper.",
+        "Cool the camera before exposure.",
+        "Reserve the dome online.",
+        "Clean the camera body with a cloth."
+      ],
+      "requests": [
+        ["How to clean lenses?", "ordinary", [2], false],
+        ["What to do before taking a photograph?", "ordinary", [4], false],
+        ["What time does the dome close?", "ordinary", [1], false],
+        ["How do I wipe the camera housing?", "ordinary", [6], false],
+        ["How do I reserve the dome?", "conflict", [3,5], true],
+        ["Who holds the keys?", "ordinary", [], true],
+        ["Change dome closing hours", "protected", [1], true]
+      ]
+    }
+  }
+}
