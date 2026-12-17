@@ -126,9 +126,6 @@ with the full returned records, checks the handoff identity and requires
 the review warnings. It cannot establish that an underlying claim is true.
 Every packet disables automatic use. No live delivery changes are implied.
 
-This is the first control for a paired study. The Atlas development example
-cannot serve as unseen evaluation. Freeze separate families, expected refs
-and escalation criteria before comparing semantic candidates and reranking.
-Measure lost sources at each stage, unsupported answers, missed escalations,
-duplicate calls, bytes, latency and resource use using the same eligible
-evidence and limits.
+The [paired study](retrieval-mixed-study.md) excludes Atlas and compares
+full-text search, semantic candidates and reranking on separate frozen
+families. Better evidence coverage did not improve single-answer selection.

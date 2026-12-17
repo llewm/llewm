@@ -18,6 +18,7 @@ the geometric-mean cost ratio's 95% bootstrap CI is below 1.
 """
 
 import argparse
+from contextlib import closing
 import datetime
 import json
 import math
@@ -85,7 +86,7 @@ class Fixture:
 
     def tool_events(self):
         """Tool uses in order, as recorded by the PostToolUse hook."""
-        with self.db() as con:
+        with closing(self.db()) as con:
             rows = con.execute("SELECT payload_json FROM events WHERE event_type='posttooluse' "
                                "AND session_id != ? ORDER BY occurred_at", (SEED_SESSION,)).fetchall()
         out = []
@@ -95,7 +96,7 @@ class Fixture:
         return out
 
     def checkpoints(self):
-        with self.db() as con:
+        with closing(self.db()) as con:
             return [dict(r) for r in con.execute(
                 "SELECT id, task_id, status, session_id, payload_json, created_at FROM checkpoints ORDER BY created_at")]
 
