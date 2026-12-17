@@ -106,3 +106,29 @@ resource links. A pinned plan link is unresolved when the latest brief
 has moved on. Search terms and task IDs are supplied explicitly. Natural
 language intent recognition, ranking and automatic answer selection are
 outside this control.
+
+## Model-free briefing control
+
+Run `python3 -IB scripts/retrieval_mixed_brief.py` to emit a compact JSON
+packet, or `python3 -IB scripts/retrieval_mixed_brief_test.py` for its
+checks. This development control takes a caller-specified question,
+required references and protection flag. It retains the unranked bootstrap,
+task, actions, exact links, correction history and review groups. Only
+remaining search notes can use the existing optional ranking interface.
+The Atlas conflict puts all three notes in review. A reduced test case
+exercises optional packing. Absent and timed-out ranking fall back to
+SQLite FTS5. No model is launched.
+
+Optional records have an 8 KiB ceiling within a 16 KiB packet. Entries
+are whole or listed as omitted. If required context or review metadata
+overflows, stop and use the original reads. Verification compares extracts
+with the full returned records, checks the handoff identity and requires
+the review warnings. It cannot establish that an underlying claim is true.
+Every packet disables automatic use. No live delivery changes are implied.
+
+This is the first control for a paired study. The Atlas development example
+cannot serve as unseen evaluation. Freeze separate families, expected refs
+and escalation criteria before comparing semantic candidates and reranking.
+Measure lost sources at each stage, unsupported answers, missed escalations,
+duplicate calls, bytes, latency and resource use using the same eligible
+evidence and limits.
