@@ -208,3 +208,88 @@ copies by the agreed deadline and verify removal.
 
 See the [single-reviewer pilot](retrieval-context.md#using-stopped-history-captures)
 for offline evaluation.
+
+### Measure a workflow across questions and handoffs
+
+The default command above still collects only history reads. Add
+`--workflow` **only with approval for the broader project-wide data**.
+Start before the agent opens its session if you want the initial delivery.
+Use the same opaque study label on a later question to link a handoff.
+Each question still has its own snapshot, 30-minute maximum and stop.
+The label is hashed with the project ID and is optional for a single
+episode. Use a random label instead of a customer name or task title.
+
+```sh
+llewm history capture start --workflow --lifecycle "$study" --question-file "$private/question.txt"
+# Perform normal work, including any closeout. Wait for outstanding calls.
+llewm history capture stop
+```
+
+Use a fresh build in every client. Avoid unrelated activity in the project
+and stop promptly. There is no retroactive capture. The new option adds
+the following private records to the same directory.
+
+* `call-*.json` records version 1 boundary calls, normalized inputs, results,
+  elapsed time, byte counts and failure status. MCP covers tools/list
+  and tools/call, including errors reaching the middleware. A structured
+  result is stored once when the SDK also emits a text copy. The size is
+  the serialized result including both representations, without transport
+  framing. CLI records cover project commands for bootstrap, briefs, work,
+  history, items, decisions, narratives, checkpoints, plans, roadmap,
+  releases, procedures, resources, topics, pins, leases, presence, usage
+  and stats. Sizes use the normalized request and actual stdout. CLI
+  observations begin inside the project handler, after argument parsing
+  and project open. Earlier failures, stderr, unrelated shell commands
+  and client-side skill file reads are outside this measurement.
+* Existing full-mode hook deliveries record JSON output only. This adds
+  no hooks and never copies hook input, session files or the environment.
+  A delivery records what the hook produced. Client acceptance is unknown.
+  Audit-only hook handling is outside the workflow. Service-level search
+  and show records can point to a parent call. TUI reads without a
+  boundary call remain separate.
+* `usage.json` records the provider request counts already present in the
+  project's local usage table at stop, from start inclusive to stop or
+  expiry exclusive. Request and session identifiers are aliased. Input,
+  cache reads, cache writes and output are disjoint. Reasoning is already
+  part of output. Usage can arrive late or include concurrent sessions.
+  No additional ingestion is triggered. Never assign a window to a
+  particular tool or claim a complete task bill from these counts.
+
+Review all material locally, including the redacted write requests,
+context, paths and errors. Free text may still identify a project or
+contain sensitive material. New call records omit individual payloads
+over 2 MiB. Partial records, missing receipts or old client processes
+limit which comparisons are meaningful. If usage finalization fails,
+stop still closes capture and reports the directory. Do not retry
+writes or re-run a task to fill gaps. Preserve the original retention
+and verified deletion schedule, including reports and partial copies.
+
+### Inspect overhead offline
+
+From `components/continuity`, pass one stopped directory or several
+linked directories in chronological order. Store results privately.
+
+```sh
+umask 077
+python3 -IB scripts/retrieval_workflow.py "$first" "$second" > "$private/workflow.json"
+```
+
+The report lists operations, episode totals by tool and inferred phase,
+and combined counts across linked episodes. It never dispatches captured
+writes. It rejects unfinished, overlapping or unrelated episodes.
+The original retrieval pilot still takes the pre-discovery snapshot
+independently. Keep these diagnostics away from the blinded reviewer.
+
+Start with the largest byte and time contributors, then inspect repeated
+requests, responses and calls following failures. Repeats compare the
+redacted representation within a tool and episode. A call after a
+failure is a possible retry. Shared lines count each distinct trimmed
+line of at least 48 bytes once per response, excluding redaction markers.
+The first occurrence already seen in a prior episode counts as carryover.
+Later occurrences in the same episode count as internal repetition.
+The separate reused request measure counts lines in an input that
+previously appeared in any request or response in that episode. This
+helps locate repeated descriptions across narrative and checkpoint writes.
+Summed durations can overlap. Neither repeated text nor recorded bytes
+establishes waste, token savings or successful outcomes. Test proposed
+changes against independent correctness and handoff checks.

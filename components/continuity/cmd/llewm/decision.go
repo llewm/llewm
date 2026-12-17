@@ -38,6 +38,7 @@ func decisionCommand() *cobra.Command {
 			return errors.New("decision file must contain one JSON object")
 		}
 		return withApp(cmd, func(application *app.App) error {
+			captureDefinition(cmd, value)
 			value.ProjectID = application.ProjectID
 			created, err := application.Decisions.Append(cmd.Context(), value)
 			if err != nil {

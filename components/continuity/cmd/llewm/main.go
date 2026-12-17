@@ -411,6 +411,7 @@ func procedureCommand() *cobra.Command {
 			return fmt.Errorf("decode procedure: %w", err)
 		}
 		return withApp(cmd, func(application *app.App) error {
+			captureDefinition(cmd, definition)
 			definition.ProjectID = application.ProjectID
 			value, err := application.Procedures.Append(cmd.Context(), definition)
 			if err != nil {
@@ -783,6 +784,7 @@ item finished); --creator names the reviewing human.`, Args: cobra.MaximumNArgs(
 			return fmt.Errorf("decode track plan: %w", err)
 		}
 		return withApp(cmd, func(application *app.App) error {
+			captureDefinition(cmd, value)
 			value.ProjectID = application.ProjectID
 			value.Fence.Claim = claim()
 			created, err := application.AppendPlan(cmd.Context(), value)
@@ -1122,7 +1124,7 @@ func withApp(cmd *cobra.Command, fn func(*app.App) error) error {
 	enableAutomaticSync(application)
 	enableCrossMachineLeases(application)
 	defer application.Close()
-	return fn(application)
+	return observeCommand(cmd, application, fn)
 }
 
 func withReadOnlyApp(cmd *cobra.Command, fn func(*app.App) error) error {
@@ -1135,7 +1137,7 @@ func withReadOnlyApp(cmd *cobra.Command, fn func(*app.App) error) error {
 		return err
 	}
 	defer application.Close()
-	return fn(application)
+	return observeCommand(cmd, application, fn)
 }
 
 func databaseCommand() *cobra.Command {

@@ -143,3 +143,37 @@ func TestCaptureExpiryAndIncomplete(t *testing.T) {
 		t.Fatal(st, err)
 	}
 }
+
+func TestWorkflowUsageWindow(t *testing.T) {
+	f := captureFixture(t)
+	if _, err := f.history.StartCapture(f.ctx, f.projectID, "Read"); err != nil {
+		t.Fatal(err)
+	}
+	if _, call := f.history.BeginCall(f.ctx, f.projectID, "cli", "brief"); call != nil {
+		t.Fatal("workflow on by default")
+	}
+	if _, err := f.history.Capture(f.projectID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.history.StartWindow(f.ctx, f.projectID, "Next", true, "group"); err != nil {
+		t.Fatal(err)
+	}
+	for i, at := range []time.Time{time.Now().Add(-time.Hour), time.Now(), time.Now().Add(time.Hour)} {
+		_, err := f.db.Exec(`INSERT INTO usage_requests(project_id,client,session_id,request_id,model,occurred_at,input_tokens,cache_write_tokens,cache_read_tokens,output_tokens,reasoning_tokens,sidechain) VALUES(?,'codex','hidden-session',?,'model',?,1,2,3,4,1,0)`, f.projectID, string(rune('a'+i)), at.UTC().Format(time.RFC3339Nano))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := f.history.Capture(f.projectID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(st.Path, "usage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var usage struct{ Requests []receipt }
+	if err = json.Unmarshal(data, &usage); err != nil || len(usage.Requests) != 1 || usage.Requests[0].Output != 4 || strings.Contains(string(data), "hidden-session") {
+		t.Fatal(string(data), err)
+	}
+}

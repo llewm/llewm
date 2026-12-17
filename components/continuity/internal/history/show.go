@@ -55,6 +55,9 @@ func (s Service) Show(ctx context.Context, projectID string, refs []string, maxB
 	}
 	defer tx.Rollback()
 	trace := s.beginTrace(projectID)
+	if trace != nil {
+		trace.link(ctx)
+	}
 	defer trace.close()
 	page := ShowPage{SchemaVersion: SchemaVersion, Items: []Item{}, MaxBytes: maxBytes, Authority: "mixed", Disclaimer: Disclaimer}
 	for _, ref := range refs {

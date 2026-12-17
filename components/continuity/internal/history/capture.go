@@ -36,6 +36,8 @@ func (s Service) capturePath(project string) (string, error) {
 }
 
 type CaptureStatus struct {
+	Workflow   bool      `json:"workflow,omitempty"`
+	Calls      int       `json:"calls,omitempty"`
 	State      string    `json:"state"`
 	Path       string    `json:"path,omitempty"`
 	Expires    time.Time `json:"expires"`
@@ -44,9 +46,11 @@ type CaptureStatus struct {
 }
 
 type window struct {
-	ID      string    `json:"id"`
-	Started time.Time `json:"started"`
-	Expires time.Time `json:"expires"`
+	Workflow  bool      `json:"workflow,omitempty"`
+	Lifecycle string    `json:"lifecycle,omitempty"`
+	ID        string    `json:"id"`
+	Started   time.Time `json:"started"`
+	Expires   time.Time `json:"expires"`
 }
 
 func (w window) alias(ref string) string {
@@ -85,6 +89,10 @@ func writePrivate(dir *os.Root, name string, v any) error {
 }
 
 func (s Service) StartCapture(ctx context.Context, project, question string) (CaptureStatus, error) {
+	return s.StartWindow(ctx, project, question, false, "")
+}
+
+func (s Service) StartWindow(ctx context.Context, project, question string, workflow bool, lifecycle string) (CaptureStatus, error) {
 	var empty CaptureStatus
 	if strings.TrimSpace(question) == "" || len(question) > 1024 {
 		return empty, errors.New("supply a question of 1-1024 bytes")
@@ -117,7 +125,14 @@ func (s Service) StartCapture(ctx context.Context, project, question string) (Ca
 	}
 	defer dir.Close()
 	now := time.Now().UTC()
-	w := window{rand.Text(), now, now.Add(30 * time.Minute)}
+	w := window{ID: rand.Text(), Started: now, Expires: now.Add(30 * time.Minute), Workflow: workflow}
+	if lifecycle != "" {
+		if !workflow || len(lifecycle) > 128 {
+			return empty, errors.New("lifecycle requires workflow and at most 128 bytes")
+		}
+		key := sha256.Sum256([]byte(project + "\x00" + lifecycle))
+		w.Lifecycle = fmt.Sprintf("%x", key[:16])
+	}
 	if err = s.snapshot(ctx, project, question, w, dir); err != nil {
 		return empty, err
 	}
@@ -127,7 +142,7 @@ func (s Service) StartCapture(ctx context.Context, project, question string) (Ca
 	if err = os.Rename(tmp, active); err != nil {
 		return empty, err
 	}
-	return CaptureStatus{State: "active", Path: active, Expires: w.Expires}, nil
+	return CaptureStatus{Workflow: w.Workflow, State: "active", Path: active, Expires: w.Expires}, nil
 }
 
 type evidence struct {
@@ -229,7 +244,7 @@ func (s Service) Capture(project string, stop bool) (CaptureStatus, error) {
 	if err != nil {
 		return status, err
 	}
-	status = CaptureStatus{State: "active", Path: path, Expires: w.Expires}
+	status = CaptureStatus{Workflow: w.Workflow, State: "active", Path: path, Expires: w.Expires}
 	if !time.Now().Before(w.Expires) {
 		status.State = "expired"
 	}
@@ -239,11 +254,19 @@ func (s Service) Capture(project string, stop bool) (CaptureStatus, error) {
 			return status, err
 		}
 		status.State = "stopped"
+		if w.Workflow {
+			if err = s.finishWorkflow(dir, project, w, time.Now().UTC()); err != nil {
+				return status, fmt.Errorf("capture stopped at %s, usage incomplete: %w", status.Path, err)
+			}
+		}
 	}
 	files, err := os.ReadDir(status.Path)
 	for _, file := range files {
 		if strings.HasSuffix(file.Name(), ".pending") {
 			status.Incomplete++
+		}
+		if strings.HasPrefix(file.Name(), "call-") && strings.HasSuffix(file.Name(), ".json") {
+			status.Calls++
 		}
 		if strings.HasPrefix(file.Name(), "op-") && strings.HasSuffix(file.Name(), ".json") {
 			status.Operations++
@@ -256,12 +279,17 @@ func (s Service) Capture(project string, stop bool) (CaptureStatus, error) {
 // never replaces a normal history result with a research error.
 type operation struct {
 	window
-	dir   *os.Root
-	name  string
-	start time.Time
+	dir    *os.Root
+	name   string
+	start  time.Time
+	parent string
 }
 
 func (s Service) beginTrace(project string) *operation {
+	return s.reserve(project, "op-")
+}
+
+func (s Service) reserve(project, prefix string) *operation {
 	base, err := s.capturePath(project)
 	if err != nil {
 		return nil
@@ -276,11 +304,11 @@ func (s Service) beginTrace(project string) *operation {
 	}
 	w, err := readWindow(dir)
 	now := time.Now()
-	if err != nil || now.Before(w.Started) || !now.Before(w.Expires) {
+	if err != nil || (prefix == "call-" && !w.Workflow) || now.Before(w.Started) || !now.Before(w.Expires) {
 		dir.Close()
 		return nil
 	}
-	name := fmt.Sprintf("op-%019d-%s", now.UnixNano(), rand.Text())
+	name := fmt.Sprintf("%s%019d-%s", prefix, now.UnixNano(), rand.Text())
 	if writePrivate(dir, name+".pending", nil) != nil {
 		dir.Close()
 		return nil
@@ -293,7 +321,7 @@ func (s Service) beginTrace(project string) *operation {
 		dir.Close()
 		return nil
 	}
-	return &operation{w, dir, name, now}
+	return &operation{window: w, dir: dir, name: name, start: now}
 }
 
 func (o *operation) close() {
@@ -349,6 +377,13 @@ func (o *operation) record(kind string, request, page any, candidates []string, 
 	if candidates != nil {
 		fields["candidates"] = candidates
 	}
+	if o.parent != "" {
+		fields["parent"] = o.parent
+	}
+	o.commit(fields)
+}
+
+func (o *operation) commit(fields map[string]any) {
 	if writePrivate(o.dir, o.name+".partial", redact.Value(fields)) != nil {
 		return
 	}

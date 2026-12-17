@@ -589,7 +589,30 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "llewm", Version: runtimeState.Build.ApplicationVersion}, nil)
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
-		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
+		return func(ctx context.Context, method string, request mcp.Request) (result mcp.Result, callErr error) {
+			if application != nil && (method == "tools/list" || method == "tools/call") {
+				name := method
+				var input any
+				if params, ok := request.GetParams().(*mcp.CallToolParamsRaw); ok {
+					name = params.Name
+					input = params.Arguments
+				}
+				var call *history.Call
+				ctx, call = application.History.BeginCall(ctx, application.ProjectID, "mcp", name)
+				if call != nil {
+					defer func() {
+						failed := callErr != nil
+						if r, ok := result.(*mcp.CallToolResult); ok && r != nil {
+							failed = failed || r.IsError
+						}
+						var response any = result
+						if callErr != nil {
+							response = map[string]string{"failure": callErr.Error()}
+						}
+						call.Finish(input, response, failed)
+					}()
+				}
+			}
 			if method == "tools/call" {
 				if application == nil {
 					params, ok := request.GetParams().(*mcp.CallToolParamsRaw)

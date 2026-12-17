@@ -445,6 +445,9 @@ func (s Service) Search(ctx context.Context, projectID string, options SearchOpt
 	}
 	defer tx.Rollback()
 	trace := s.beginTrace(projectID)
+	if trace != nil {
+		trace.link(ctx)
+	}
 	defer trace.close()
 	page := SearchPage{SchemaVersion: SchemaVersion, Options: options, Hits: []Hit{}, Authority: "mixed", Disclaimer: Disclaimer}
 	where := []string{"project_id=?"}

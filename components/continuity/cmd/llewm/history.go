@@ -340,7 +340,8 @@ func writeImportPlanText(cmd *cobra.Command, plan noteimport.Plan) {
 
 func historyCaptureCommand() *cobra.Command {
 	parent := &cobra.Command{Use: "capture", Short: "Freeze a private index and trace project history reads for one question (POSIX)"}
-	var file string
+	var file, lifecycle string
+	var workflow bool
 	for _, action := range []string{"start", "status", "stop"} {
 		command := &cobra.Command{Use: action, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			return withReadOnlyApp(cmd, func(a *app.App) error {
@@ -363,7 +364,7 @@ func historyCaptureCommand() *cobra.Command {
 					if len(data) > 1025 {
 						return fmt.Errorf("question too long")
 					}
-					status, err = a.History.StartCapture(cmd.Context(), a.ProjectID, strings.TrimSpace(string(data)))
+					status, err = a.History.StartWindow(cmd.Context(), a.ProjectID, strings.TrimSpace(string(data)), workflow, lifecycle)
 				} else {
 					status, err = a.History.Capture(a.ProjectID, action == "stop")
 				}
@@ -375,6 +376,8 @@ func historyCaptureCommand() *cobra.Command {
 		}}
 		if action == "start" {
 			command.Short = "Snapshot the redacted project index and record all project search/show reads for 30 minutes or until stop"
+			command.Flags().BoolVar(&workflow, "workflow", false, "also capture project tool inputs, outputs, deliveries and observed usage")
+			command.Flags().StringVar(&lifecycle, "lifecycle", "", "optional shared study label across workflow episodes (stored hashed)")
 			command.Flags().StringVar(&file, "question-file", "", "private file containing one reviewed question")
 			_ = command.MarkFlagRequired("question-file")
 		}
