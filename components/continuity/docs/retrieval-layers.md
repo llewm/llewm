@@ -6,6 +6,9 @@ lookups also compare policies that tolerate some wrong singles. No rate
 has been accepted for deployment. A wrong suggestion, a wrong answer
 silently used, and a failed task are three different outcomes.
 
+For a model-free control spanning handoffs, actions, work items, decisions
+and claims, see the [mixed-family resume study](retrieval-resume.md).
+
 ## Can a CPU model help on only a few packets?
 
 Post hoc replay of [saved CPU selections](retrieval-readers.md). Keep

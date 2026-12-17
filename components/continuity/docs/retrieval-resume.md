@@ -1,0 +1,53 @@
+# Mixed-family resume control
+
+Run from the Continuity component with the CLI under test on PATH.
+
+```sh
+python3 -IB scripts/retrieval_resume.py
+python3 -IB scripts/retrieval_resume_test.py
+```
+
+The script creates two disposable Git projects with isolated homes. It uses
+the synthetic pilot's seed helper and the resume study's narrative builder.
+No project snapshot, client session, capture, provider or model is needed.
+
+> Resume Atlas exports. What remains open and why was per-line rounding rejected?
+
+The five required checks are fixed before discovery. Recover the saved
+Atlas handoff by its generated ID, confirm its open batch verification
+action, read the preview item's later deferral pending an owner, recover
+the current batch decision's user-reported explanation of cumulative drift,
+and expand the caller's two-cent replay observation. The last claim is
+unverified. Two notes disagree on the owner. Preserve both and leave the
+owner unresolved. The handoff still points to the old line decision.
+
+On Linux at `aff02c4e`, one run produced **6 calls, 10,619 stdout bytes,
+0 of 5 missing**. The table gives the order and JSON bytes including
+whitespace. Timestamp precision can change the lengths. This fixed route
+counts an explicit CLI bootstrap once. A client may already have a hook
+packet. This is neither a minimum call count nor an observed user workflow.
+
+| Read | Bytes | Source, scope and authority | Version and coverage limits |
+| --- | ---: | --- | --- |
+| bootstrap | 3,232 | `internal/bootstrap.Compiler` combines configured rules, global and project guidance, selected project/task checkpoint claims and machine notices | Packet v3, guidance hashes and checkpoint ID. Check truncation, deferrals and pin omissions. Keep mandatory instructions. |
+| brief task:atlas | 680 | `internal/brief.BuildTask` reads the project task tip, directly linked current decisions and matching named plan items. Saved claims only | v1, checkpoint ref and plan revisions. 6 KiB budget, omitted counts, no repeated guidance |
+| checkpoint actions | 412 | `internal/checkpoint.Service.ListActions` takes latest transitions for the project's selected task. Recorded open or carried state | Action and source checkpoint IDs, status and carry target. No page budget on this CLI list. A saved next step alone cannot establish current status |
+| item show preview | 1,696 | `internal/workitem.Service.Show` reads the project item and reviewer dispositions. Caller assertions | v1, item and disposition IDs. Markdown has its own truncation flag and default 8 KiB budget. Structured JSON adds bytes |
+| history search Atlas | 2,250 | `internal/history.Service.Search` uses project-filtered derived index entries. Current decisions and claims by default, mixed authority | v1, ref, time and correction state. Bounded page and snippets, no body credit |
+| history show all returned refs | 2,349 | `internal/history.Service.Show` reads canonical project rows, latest dispositions, correction links and attributed claim text | v1, exact refs including claim ordinal. Inspect page and item truncation and per-ref errors. Default 8 KiB content budget excludes envelope |
+| Other direct reads | outside run | A file read observes accessible checkout bytes at read time. A narrative's stored file hash only describes its anchor | Match path, revision, hash and range. Partial client reads and shell output can be clipped. No general file-read receipt |
+| Workflow traces | outside run | Opt-in project-local boundary observations in `internal/history/workflow.go` and [workflow report](research-memory.md#inspect-overhead-offline) | v1 call, client, operation and time. Redacted, payloads over 2 MiB omitted. Do not count nested service reads twice |
+
+The script measures **produced** JSON and confirms **delivery** to its own
+parser by reading stdout. Hook output or a recorded boundary response alone
+establishes production. Delivery to an agent is **unknown** without evidence
+of receipt. **Acknowledged** means the receiving client explicitly confirms
+the particular fields and revision in a specific context. None of these
+measurements proves continued availability after compaction or restart.
+
+Setup and one additional exact-show control call are excluded. That call
+must identify the stale decision's successor and return per-ref errors for
+both a nonexistent claim and a claim seeded only in the second project.
+This exercises separate project roots, not shared-database isolation.
+The scorer checks evidence coverage and conflicting notes, not the quality
+of an agent's answer. Token use, savings and real task outcomes remain unknown.
