@@ -73,3 +73,36 @@ reads. It cannot determine what a real client still holds.
 One run identified 300 repeated bytes in one acknowledged repeat and zero
 false suppressions across 18 negative cases. These are compact JSON item
 bytes, separate from the CLI stdout totals above. No call was avoided.
+
+## Following evidence links
+
+Run `python3 -IB scripts/retrieval_evidence.py` for the Atlas evidence
+packet and `python3 -IB scripts/retrieval_evidence_test.py` for its checks.
+The caller supplies the task, optional exact refs and optional search terms.
+The route checks the requested root against the trusted disposable fixture
+before invoking its CLI. This is a project selection check, not an access
+control mechanism. The existing readers still enforce project scope.
+
+The task brief and action list provide the handoff and recorded open work.
+The router visits the tip, explicit IDs, linked evidence, task decisions
+and named plans before expanding search candidates. It reads at most 16
+distinct linked refs by default and stops after five levels. Each entry
+keeps the reader's fields, attribution, available timestamps, first route
+and outgoing links. Plan briefs have revisions but no observation time.
+History show retains authority in its text. The correction parser reads
+only the leading state header. It keeps the old decision as historical
+evidence and follows its successor. Any issues require review.
+
+For Atlas, inspect the open batch verification action, deferred preview,
+superseded line decision, current batch rationale and replay claim.
+The review list groups multiple current candidates by family. It preserves
+the contradictory owner claims without attempting to decide whether every
+pair conflicts. These are recorded claims. The reader neither verifies a
+replay nor performs a procedure. It does not infer authorization.
+
+The Atlas path uses the real CLI. Tests inject plan briefs and history
+responses for missing dependencies, cycles, stale revisions, procedure and
+resource links. A pinned plan link is unresolved when the latest brief
+has moved on. Search terms and task IDs are supplied explicitly. Natural
+language intent recognition, ranking and automatic answer selection are
+outside this control.
