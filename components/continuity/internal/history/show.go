@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/llewm/llewm/components/continuity/internal/decision"
 	"github.com/llewm/llewm/components/continuity/internal/workitem"
@@ -53,6 +54,8 @@ func (s Service) Show(ctx context.Context, projectID string, refs []string, maxB
 		return ShowPage{}, err
 	}
 	defer tx.Rollback()
+	trace := s.beginTrace(projectID)
+	defer trace.close()
 	page := ShowPage{SchemaVersion: SchemaVersion, Items: []Item{}, MaxBytes: maxBytes, Authority: "mixed", Disclaimer: Disclaimer}
 	for _, ref := range refs {
 		item, err := load(ctx, tx, projectID, strings.TrimSpace(ref))
@@ -87,6 +90,9 @@ func (s Service) Show(ctx context.Context, projectID string, refs []string, maxB
 		}
 		page.ContentBytes += len(item.Text)
 		page.Items = append(page.Items, item)
+	}
+	if trace != nil {
+		trace.record("show", map[string]any{"refs": refs, "max_bytes": maxBytes}, page, nil, time.Since(trace.start))
 	}
 	return page, nil
 }

@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -90,7 +92,7 @@ func historyCommand() *cobra.Command {
 			return writeHistoryCounts(cmd, counts)
 		})
 	}}
-	parent.AddCommand(search, show, check, reindex)
+	parent.AddCommand(search, show, check, reindex, historyCaptureCommand())
 	return parent
 }
 
@@ -334,4 +336,49 @@ func writeImportPlanText(cmd *cobra.Command, plan noteimport.Plan) {
 		}
 	}
 	fmt.Fprintln(w, plan.Disclaimer)
+}
+
+func historyCaptureCommand() *cobra.Command {
+	parent := &cobra.Command{Use: "capture", Short: "Freeze a private index and trace project history reads for one question (POSIX)"}
+	var file string
+	for _, action := range []string{"start", "status", "stop"} {
+		command := &cobra.Command{Use: action, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+			return withReadOnlyApp(cmd, func(a *app.App) error {
+				var status history.CaptureStatus
+				var err error
+				if action == "start" {
+					f, e := os.Open(file)
+					if e != nil {
+						return e
+					}
+					defer f.Close()
+					info, e := f.Stat()
+					if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+						return fmt.Errorf("use a private regular question file (0600)")
+					}
+					data, e := io.ReadAll(io.LimitReader(f, 1026))
+					if e != nil {
+						return e
+					}
+					if len(data) > 1025 {
+						return fmt.Errorf("question too long")
+					}
+					status, err = a.History.StartCapture(cmd.Context(), a.ProjectID, strings.TrimSpace(string(data)))
+				} else {
+					status, err = a.History.Capture(a.ProjectID, action == "stop")
+				}
+				if err != nil {
+					return err
+				}
+				return writeJSON(cmd.OutOrStdout(), status)
+			})
+		}}
+		if action == "start" {
+			command.Short = "Snapshot the redacted project index and record all project search/show reads for 30 minutes or until stop"
+			command.Flags().StringVar(&file, "question-file", "", "private file containing one reviewed question")
+			_ = command.MarkFlagRequired("question-file")
+		}
+		parent.AddCommand(command)
+	}
+	return parent
 }

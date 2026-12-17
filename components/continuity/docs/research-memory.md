@@ -139,3 +139,72 @@ above address those contract gaps. Live rollout and qualification are tracked in
 Continuity plan `research-memory`, not inferred from this document. Automatic
 summarization, semantic deduplication, embeddings and ranking models remain optional
 future experiments justified by measured failures, not prerequisites or promises.
+
+## Capture one retrieval question locally
+
+On POSIX, `llewm history capture` is an optional research tool. Capture
+is off by default. It is independent of the checkpoint advisory and does
+not require hooks, a model or a schema change. Use it only with permission
+to save a redacted **whole project history index** and subsequent history
+searches and expansions. Review the approved scope, retention deadline
+and deletion procedure first.
+
+Use a private, unsynced, unbacked-up user cache outside the checkout.
+The CLI and MCP server must use the same OS account, project root and
+user cache. Restart older servers with a capture-capable build before
+starting. Avoid concurrent work on this project. All participating CLI,
+MCP and TUI clients for the project share the window. A session ID does
+not restrict collection.
+
+Before discovery, write just the reviewed question into a private regular
+file (mode 0600) outside the checkout. Keep the question out of command
+arguments. From the actual project root run the following commands, with
+normal discovery between start and stop.
+
+```sh
+llewm history capture start --question-file "$private/question.txt"
+# Ask the agent to investigate normally.
+llewm history capture status
+llewm history capture stop
+```
+
+Start freezes a single SQLite read snapshot of the project's indexed
+chunks, including historical versions. Only indexed fields are included.
+Decision and narrative claim authority is recorded when known. Other
+sources use unknown authority. Supersession follows the existing history
+rules. A second start is refused. New operations stop recording after
+30 minutes. Run stop even after expiry to finalize the directory and
+allow another question. Save the **stop** path, which replaces the active
+path under the user cache's `llewm-history` directory. Stop after all
+reads finish. It does not wait for operations already in progress.
+
+* `window.json` identifies the episode and time bounds. `snapshot.json`
+  contains the question and version 1 index snapshot. Start fails above
+  100,000 chunks or 64 MiB of encoded snapshot data.
+* `op-*.json` files contain normalized inputs, redacted service responses
+  and, for searches, every ranked matching reference before offset,
+  limit and byte truncation. Candidate enumeration uses the same read
+  transaction as its page. A later call sees the normal live database.
+  Reject comparisons if the underlying evidence changed during discovery.
+* Timing starts after the read transaction opens and excludes candidate
+  enumeration for research and final output serialization. Response bytes
+  measure the original service page encoded as JSON. These are neither
+  token receipts nor proof of what the agent saw after client processing.
+  The capture has no transcript, normal task outcome, other tools or
+  implicit access to files opened by the agent.
+* Normal reads take priority. Invalid inputs rejected before opening a read
+  are not recorded. A pending or partial file means the packet may be
+  incomplete. Storage errors can prevent even a pending marker. Check
+  operation counts against expected activity and exclude incomplete cases.
+
+Structured references use episode-specific aliases. The shared secret
+redactor cannot guarantee removal of identifiers, paths, secret fragments
+in snippets or sensitive prose. Manually inspect the private material
+before evaluation. Owner permissions cannot isolate same-user agents.
+Do not attach these files to a chat, push them to Git, or put them in
+History sync. Expiry stops collection only. Delete the question file,
+capture directory, any abandoned preparation directories and evaluation
+copies by the agreed deadline and verify removal.
+
+See the [single-reviewer pilot](retrieval-context.md#using-stopped-history-captures)
+for offline evaluation.

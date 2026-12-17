@@ -77,6 +77,28 @@ class Pilot(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run("score", predictions, key)
 
+    def test_capture_keeps_unreturned_evidence_and_excludes_old(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "f1"
+            path.mkdir()
+            (path / "window.json").write_text(json.dumps(dict(id="f1")))
+            chunk = dict(ref="r1", title="capacity", body="eight", state="current",
+                         family="decision", kind="accepted", authority="user_reported",
+                         recorded_at="2026-12-16")
+            snap = dict(version=1, question="garden capacity",
+                        chunks=[chunk, dict(chunk, ref="r2", state="superseded")])
+            (path / "snapshot.json").write_text(json.dumps(snap))
+            event = dict(operation="search", candidates=[], service_ns=42, response_bytes=19)
+            (path / "op-1.json").write_text(json.dumps(event))
+            cases = pilot.captured([path])
+            self.assertEqual([r["ref"] for r in cases["f1"][1].notes], ["r1"])
+            self.assertEqual(pilot.trace_counts(path)["response_bytes"], 19)
+            with self.assertRaises(ValueError):
+                pilot.captured([path, path])
+            (path / "op-2.pending").touch()
+            with self.assertRaises(ValueError):
+                pilot.captured([path])
+
     def test_changed_review(self):
         with self.assertRaises(ValueError):
             pilot.labels(self.cases, self.key, "wrong")

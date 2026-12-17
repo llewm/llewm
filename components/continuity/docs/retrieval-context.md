@@ -367,3 +367,37 @@ runs explicitly. Keep only approved aggregate counts and verify removal
 of every study copy, including partial outputs and review materials.
 Checksums detect accidental mismatch. The operator remains responsible
 for blinding, family selection, file integrity and timely deletion.
+
+### Using stopped history captures
+
+The [one-question capture command](research-memory.md#capture-one-retrieval-question-locally)
+can supply the batch directly after review of its scope and redaction.
+Use the same environment, private output location and review key format
+as above. Set C to the directory reported by stop.
+
+```sh
+pilot_capture() {
+  timeout 120 "$D/bin/python" -IB scripts/retrieval_pilot.py --reviewed "$C" "$@"
+}
+pilot_capture review > "$P/review.json"
+pilot_capture predict "$D" > "$P/predictions.json"
+# Lock the single reviewer's key before opening predictions.
+pilot_capture score "$P/predictions.json" "$P/key.json" > "$P/results.json"
+```
+
+For multiple families, add `--also-capture "$C2"` before the mode each
+time, in the same order. Supply up to ten distinct questions from the
+same approved project. The operator checks eligibility, project identity
+and duplicates. A directory ID labels each family. Only current chunks
+from the starting snapshot enter retrieval. The title is the subject,
+the kind is the value, the body is the searchable rationale, and family,
+kind, authority and date supply provenance. The CPU reader sees title
+and body. Full captured rows use the snapshot size limits above the
+manual input limits. Large rows can miss the 512-byte packet entirely.
+Report these misses. Never shorten evidence after seeing the results.
+
+The reviewer sees the full current evidence in opaque reference order.
+The pilot never selects evidence based on observed search results.
+Scoring adds service call counts, bytes and elapsed nanoseconds from
+the trace. Keep these separate from frontier token usage. The capture
+does not reconstruct historical task success or replace matched replay.

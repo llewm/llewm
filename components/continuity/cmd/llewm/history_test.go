@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -150,5 +151,31 @@ func TestTrackPlanAcceptAndCompletionWarningCLI(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "warning: track_plan_behind") || !strings.Contains(stdout.String(), `"status": "completed"`) {
 		t.Fatalf("completion warning: stdout=%s stderr=%s", stdout.String(), stderr.String())
+	}
+}
+
+func TestHistoryCaptureCLI(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("isolated XDG cache")
+	}
+	testProject(t)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	runCLI(t, "", "init")
+	file := filepath.Join(t.TempDir(), "question")
+	if err := os.WriteFile(file, []byte("Where is this documented?"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runCLI(t, "", "history", "capture", "start", "--question-file", file)
+	runCLI(t, "", "history", "search", "something")
+	runCLI(t, "", "history", "show", "decision:missing")
+	var status struct {
+		State, Path string
+		Operations  int
+	}
+	if err := json.Unmarshal([]byte(runCLI(t, "", "history", "capture", "stop")), &status); err != nil || status.State != "stopped" || status.Operations != 2 {
+		t.Fatal(status, err)
+	}
+	if _, err := os.Stat(filepath.Join(status.Path, "snapshot.json")); err != nil {
+		t.Fatal(err)
 	}
 }

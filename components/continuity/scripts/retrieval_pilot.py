@@ -26,10 +26,10 @@ def unique(pairs):
     return result
 
 
-def load(path):
+def load(path, limit=16 * 1024 * 1024):
     with path.open("rb") as stream:
-        data = stream.read(16 * 1024 * 1024 + 1)
-    require(len(data) <= 16 * 1024 * 1024)
+        data = stream.read(limit + 1)
+    require(len(data) <= limit)
     return json.loads(data, object_pairs_hook=unique)
 
 
@@ -60,6 +60,45 @@ def parse(batch):
                     and len(row["value"]) <= 4096))
         cases[family] = (project, shadow.Request(family, query, tuple(rows)))
     return cases
+
+
+def captured(paths):
+    """Only pre-discovery inputs. Never use returned hits to select the corpus."""
+    require(1 <= len(paths) <= 10)
+    cases = {}
+    for path in paths:
+        window = load(path / "window.json")
+        family = window["id"]
+        require(opaque(family) and family == path.name and family not in cases)
+        require(not any(p.suffix in (".pending", ".partial") for p in path.iterdir()))
+        snap = load(path / "snapshot.json", 64 << 20)
+        require(snap["version"] == 1 and isinstance(snap["question"], str)
+                and snap["question"].strip() and len(snap["question"]) <= 1024)
+        notes = {}
+        for chunk in snap["chunks"]:
+            require(chunk["state"] in ("current", "superseded"))
+            if chunk["state"] != "current":
+                continue
+            ref = chunk["ref"]
+            require(opaque(ref) and ref not in notes)
+            metadata = " ".join(chunk[k] for k in ("family", "kind", "authority", "recorded_at"))
+            notes[ref] = dict(ref=ref, subject=chunk["title"], value=chunk["kind"],
+                              rationale=chunk["body"], evidence=metadata)
+        cases[family] = ("p1", shadow.Request(family, snap["question"], tuple(notes.values())))
+    return cases
+
+
+def trace_counts(path):
+    """Service output sizes only. These do not measure client-visible tokens."""
+    counts = dict(search=0, show=0, response_bytes=0, service_ns=0)
+    for op in path.glob("op-*.json"):
+        event = load(op, 64 << 20)
+        require(event["operation"] in ("search", "show"))
+        counts[event["operation"]] += 1
+        for field in ("response_bytes", "service_ns"):
+            require(type(event[field]) is int and event[field] >= 0)
+            counts[field] += event[field]
+    return counts
 
 
 def materials(cases):
@@ -116,7 +155,8 @@ def labels(cases, key, fingerprint):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--reviewed", action="store_true", required=True)
-    cli.add_argument("batch", type=Path)
+    cli.add_argument("batch", type=Path, help="batch JSON or stopped capture directory")
+    cli.add_argument("--also-capture", type=Path, action="append", default=[])
     sub = cli.add_subparsers(dest="mode", required=True)
     sub.add_parser("review")
     sub.add_parser("predict").add_argument("models", type=Path)
@@ -127,18 +167,28 @@ def main():
     shadow.main("review")  # Verify the frozen rehearsal sources before opening inputs.
     if args.mode == "predict":
         infer = reader(args.models)
-    cases = parse(load(args.batch))
+    paths = [args.batch, *args.also_capture] if args.batch.is_dir() else []
+    require(paths or not args.also_capture)
+    cases = captured(paths) if paths else parse(load(args.batch))
     rows = materials(cases)
     fingerprint = shadow.digest(rows)
     if args.mode == "review":
         return dict(batch=fingerprint, cases=rows)
     if args.mode == "predict":
+        if paths:
+            # The captured index stores the actual text in the searchable rationale.
+            cross = infer
+            def infer(query, rows):
+                return cross(query, [dict(row, value=row["rationale"]) for row in rows])
         records = {f: predict(q, infer) for f, (_, q) in cases.items()}
         return dict(batch=fingerprint, records=records, checksum=shadow.digest(records))
     records = load(args.predictions)
     require(records["batch"] == fingerprint and records["checksum"] == shadow.digest(records["records"]))
     key = labels(cases, load(args.key), fingerprint)
-    return evaluate(cases, records["records"], key)
+    result = evaluate(cases, records["records"], key)
+    if paths:
+        result["observed_history"] = {path.name: trace_counts(path) for path in paths}
+    return result
 
 
 def evaluate(cases, records, key):

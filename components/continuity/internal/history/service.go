@@ -33,7 +33,10 @@ const (
 
 var Families = []string{"narrative_claim", "decision", "work_item", "checkpoint", "procedure", "resource"}
 
-type Service struct{ DB *sql.DB }
+type Service struct {
+	DB   *sql.DB
+	Root string
+}
 
 type SearchOptions struct {
 	SourceURL string   `json:"source_url,omitempty"`
@@ -441,6 +444,8 @@ func (s Service) Search(ctx context.Context, projectID string, options SearchOpt
 		return SearchPage{}, err
 	}
 	defer tx.Rollback()
+	trace := s.beginTrace(projectID)
+	defer trace.close()
 	page := SearchPage{SchemaVersion: SchemaVersion, Options: options, Hits: []Hit{}, Authority: "mixed", Disclaimer: Disclaimer}
 	where := []string{"project_id=?"}
 	args := []any{projectID}
@@ -535,6 +540,9 @@ func (s Service) Search(ctx context.Context, projectID string, options SearchOpt
 	page.Returned = len(page.Hits)
 	if options.Offset+page.Returned < page.Candidates {
 		page.Truncated = true
+	}
+	if trace != nil {
+		trace.search(ctx, tx, clause, args, order, page)
 	}
 	return page, nil
 }
