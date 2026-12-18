@@ -6,6 +6,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from retrieval_long import ARMS, eligible, evidence, frozen, parts, run, text
 from retrieval_long_score import score
+from retrieval_long_encoders import Encoder
 
 
 class LongRecords(unittest.TestCase):
@@ -40,6 +41,27 @@ class LongRecords(unittest.TestCase):
         result["trials"][0]["packet"][0][1] += 1
         with self.assertRaises(ValueError):
             score(result, rows, queries, labels)
+
+    @unittest.skipUnless(os.getenv("NOMIC_DIR"), "optional Nomic worker")
+    def test_nomic(self):
+        import numpy as np
+        folder = Path(os.environ["NOMIC_DIR"])
+        with self.assertRaisesRegex(ValueError, "unsupported"):
+            Encoder(folder, 512, "nomic")
+        encoder = Encoder(folder, 256, "nomic")
+        texts = ["light", "cloud bank lamp next step"]
+        documents = encoder(texts)
+        queries = encoder.query(texts)
+        self.assertEqual(documents.shape, (2, 768))
+        expected = [len(encoder.tokenizer.encode(prompt+text).ids)
+                    for prompt in ("search_document: ", "search_query: ") for text in texts]
+        self.assertEqual(encoder.counts, expected)
+        for vectors in (documents, queries):
+            np.testing.assert_allclose(vectors.mean(axis=1), 0, atol=1e-7)
+            np.testing.assert_allclose(np.linalg.norm(vectors, axis=1), 1, atol=1e-6)
+        self.assertFalse(np.allclose(documents, queries))
+        with self.assertRaisesRegex(ValueError, "overflow"):
+            encoder(["light " * 256])
 
     @unittest.skipUnless(os.getenv("MINILM_DIR"), "optional tokenizer audit")
     def test_lengths(self):

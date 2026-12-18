@@ -119,10 +119,27 @@ runtime change. See the independent [strategy study](retrieval-strategy.md).
 
 ## Stage B encoder comparison
 
-All three available encoders tied on packed citations. E5 placed 41 held
-answers first, BGE 38 and MiniLM 35. Development favored MiniLM with
-40 first versus 37 for each alternative. No encoder winner is established.
-Nomic was unavailable as a verified local package. No downloads were attempted.
+Nomic placed the correct source first most often on held questions.
+Its one missing citation came from the paraphrased next action at the
+end of an 8,000-token record. The source ranked fifth and the packet
+held four rows. The other encoders packed all 48 answers. All four
+deferred on all 12 absent requests and produced zero unsupported answers.
+
+| Encoder | Dev first | Dev packed | Held first | Held packed |
+|---|---:|---:|---:|---:|
+| MiniLM | 40 | 48 | 35 | 48 |
+| BGE-small | 37 | 48 | 38 | 48 |
+| E5-small | 37 | 48 | 41 | 48 |
+| Nomic | 39 | 48 | 44 | 47 |
+
+Nomic became available after initial scoring. This follow-up kept the
+frozen split, representation, reader and budgets. Replaying the previous
+three scoped encoders and full Porter reproduced their quality metrics.
+Nomic's 768-dimensional index took 297,841 bytes on held data versus
+150,385 for each 384-dimensional alternative. The small differences in
+quality and the reversal in first-place order across splits give little
+basis to select one encoder. The longer context limits never changed
+visible evidence on these short claims.
 
 MiniLM uses the pinned all-MiniLM-L6-v2 quint8 AVX2 model and tokenizer
 from the ranking study, masked mean pooling, L2 normalization, no prompts
@@ -140,17 +157,35 @@ export, masked mean pooling, L2 normalization, CLS and SEP, and the prompts
 processed 1,434 tokens each split with a maximum of nine and identical
 rankings. Longer native-context benefits remain unmeasured.
 
+Nomic uses nomic-ai/nomic-embed-text-v1.5 INT8 with masked mean pooling,
+layer normalization across all 768 dimensions and L2 normalization.
+The prompts are `search_query: ` and `search_document: `. It uses the same
+tokenizer hash as BGE and E5, including CLS and SEP. Each split processed
+1,762 tokens including queries and the delta build. The longest input
+had 11 tokens. The shared 256-token cap and unscaled 2,048-token limit
+gave identical rankings. No rotary scaling or dimension reduction was used.
+The local ONNX bytes are pinned by hash. No upstream revision was inferred.
+
 Place x-model_quantized.onnx in the bge directory and
-onnx-model_qint8_avx512_vnni.onnx in e5, each with tokenizer.json.
+onnx-model_qint8_avx512_vnni.onnx in e5 and onnx-model_int8.onnx in
+nomic, each with tokenizer.json.
 Set encoders to their parent directory. The alias run is optional and exploratory.
 
-    for name in bge e5; do
-        for limit in 256 512; do
+    for name in bge e5 nomic; do
+        native=512
+        if [ "$name" = nomic ]; then native=2048; fi
+        for limit in 256 "$native"; do
             python3 -IB scripts/retrieval_long_encoders.py "$split" "$encoders/$name" "$name" "$limit" > "$out/$split-$name$limit-tree.json"
         done
     done
     python3 -IB scripts/retrieval_long.py "$split" - alias > "$out/$split-fts-alias.json"
     python3 -IB scripts/retrieval_long_score.py "$out" "$split" tree
+
+To reproduce only the follow-up with the two Nomic runs and full Porter
+in the output directory, use the following commands.
+
+    NOMIC_DIR="$encoders/nomic" MINILM_DIR="$models" python3 -IB scripts/retrieval_long_test.py
+    python3 -IB scripts/retrieval_long_score.py "$out" "$split" tree nomic
 
 ## Measurements
 
@@ -191,6 +226,8 @@ rank. Peak memory covers the worker including delta construction.
     bge512-tree 48 48 48 37 0.882 0 0 0,0,0,0/0,0,0 20 19117 60 96 0 150289 0.742 25.016 132096 15.653 16.842 21.861
     e5256-tree 48 48 48 37 0.878 0 0 0,0,0,0/0,0,0 20 18999 60 96 0 150289 1.17 69.095 139128 11.224 12.23 15.591
     e5512-tree 48 48 48 37 0.878 0 0 0,0,0,0/0,0,0 20 18999 60 96 0 150289 0.992 31.607 140812 8.251 7.732 12.739
+    nomic256-tree 48 48 48 39 0.903 0 0 0,0,0,0/0,0,0 20 19133 60 96 0 297745 1.763 109.475 320824 16.513 16.143 18.988
+    nomic2048-tree 48 48 48 39 0.903 0 0 0,0,0,0/0,0,0 20 19133 60 96 0 297745 1.699 95.617 321436 17.014 16.485 19.246
     fts-alias 48 48 48 48 1.0 0 0 0,0,0,0/0,0,0 20 17119 48 96 0 27409 0.016 1.911 27452 0.965 0.972 1.541
     Selected dense-tree
 
@@ -217,4 +254,6 @@ rank. Peak memory covers the worker including delta construction.
     bge512-tree 48 48 48 38 0.884 0 0 0,0,0,0/0,0,0 18 19592 60 96 0 150385 0.711 25.738 132572 10.707 9.537 19.768
     e5256-tree 48 48 48 41 0.927 0 0 0,0,0,0/0,0,0 18 19607 60 96 0 150385 0.936 34.545 137532 8.323 7.948 12.605
     e5512-tree 48 48 48 41 0.927 0 0 0,0,0,0/0,0,0 18 19607 60 96 0 150385 1.059 38.92 139476 8.589 7.951 13.478
+    nomic256-tree 48 48 47 44 0.949 0 0 0,0,0,0/0,0,0 17 19659 60 96 0 297841 1.777 98.161 320724 18.35 17.771 23.898
+    nomic2048-tree 48 48 47 44 0.949 0 0 0,0,0,0/0,0,0 17 19659 60 96 0 297841 1.699 91.45 321196 17.223 16.825 21.112
     fts-alias 48 48 48 48 1.0 0 0 0,0,0,0/0,0,0 18 17598 48 96 0 27505 0.018 2.089 27284 0.919 0.917 1.455

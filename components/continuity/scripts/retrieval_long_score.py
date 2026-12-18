@@ -6,6 +6,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from retrieval_long import ARMS, eligible, encode, frozen, packet, read, text
 from retrieval_long_cases import LENGTHS
+from retrieval_long_encoders import NATIVE_LIMIT
 
 
 def score(run, rows, queries, labels):
@@ -39,27 +40,33 @@ def score(run, rows, queries, labels):
                     round(sum(1/h for h in hits if h)/len(hits), 3), errors, missed]
 
 
-def report(folder, split, winner=None):
+def report(folder, split, winner=None, only=None):
     rows, queries, labels = frozen(split)
     rows = eligible(rows)
     scores, choices = {}, []
     variants = [(engine, arm) for engine in ("fts", "dense") for arm in ARMS]
+    if only:
+        if only not in NATIVE_LIMIT or winner != "tree":
+            raise ValueError("expected tree and a supported encoder")
+        variants = [("fts", "full")]
     if winner:
-        for encoder in ("bge", "e5"):
-            if (folder/f"{split}-{encoder}256-{winner}.json").exists():
-                variants.extend([(encoder+limit, winner) for limit in ("256", "512")])
+        for encoder, limit in NATIVE_LIMIT.items():
+            if only and encoder != only:
+                continue
+            if only or (folder/f"{split}-{encoder}256-{winner}.json").exists():
+                variants.extend([(encoder+str(n), winner) for n in (256, limit)])
     for engine, arm in variants:
         name = engine+"-"+arm
         run = json.loads((folder/f"{split}-{name}.json").read_text())
         if (run["split"], run["arm"], run["dense"]) != (split, arm, engine != "fts"):
             raise ValueError("wrong run")
-        if engine.startswith(("bge", "e5")) and engine != run["encoder"]+str(run["limit"]):
+        if engine.startswith(tuple(NATIVE_LIMIT)) and engine != run["encoder"]+str(run["limit"]):
             raise ValueError("wrong encoder")
         packed, values = score(run, rows, queries, labels)
         scores[name] = packed, values, run
         if engine == "dense" and not any(values[-2:]):
             choices.append((-len(packed), -values[1], run["index"], name))
-    if (folder/f"{split}-fts-alias.json").exists():
+    if not only and (folder/f"{split}-fts-alias.json").exists():
         run = json.loads((folder/f"{split}-fts-alias.json").read_text())
         if run["arm"] != "alias" or run["dense"] or run["split"] != split:
             raise ValueError("wrong diagnostic run")
@@ -76,7 +83,7 @@ def report(folder, split, winner=None):
               len(packed-control), sum(t["bytes"] for t in ts), sum(t["skips"] for t in ts),
               *(round(run[key], 3) for key in ("count","fallback","index","setup","update_ms","peak")),
               round(sum(t["cpu"] for t in ts)/len(ts), 3), round(wall[29], 3), round(wall[56], 3))
-    if split == "dev":
+    if split == "dev" and not only:
         print("Selected", min(choices)[-1] if choices else "none")
 
 
