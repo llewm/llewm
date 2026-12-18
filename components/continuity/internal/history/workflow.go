@@ -22,6 +22,11 @@ func (s Service) BeginCall(ctx context.Context, project, client, name string) (c
 	if op == nil {
 		return ctx, nil
 	}
+	if op.MetricsOnly && client == "delivery" {
+		op.dir.Remove(op.name + ".pending")
+		op.close()
+		return ctx, nil
+	}
 	c := &Call{op: op, client: client, name: name}
 	return context.WithValue(ctx, callKey{}, c), c
 }
@@ -45,6 +50,13 @@ func (c *Call) Discard() {
 	c.op.close()
 }
 
+// Protocol errors can include a caller-supplied, unregistered tool name.
+func (c *Call) ProtocolError() {
+	if c.op.MetricsOnly {
+		c.name = "tools/call"
+	}
+}
+
 func (c *Call) Finish(request, response any, failed bool) {
 	o := c.op
 	defer o.close()
@@ -66,6 +78,9 @@ func (c *Call) Finish(request, response any, failed bool) {
 					fields[k+"_omitted"] = true
 				}
 			}
+		}
+		if o.MetricsOnly {
+			continue
 		}
 		if len(data) > 2<<20 {
 			fields[k+"_omitted"] = true

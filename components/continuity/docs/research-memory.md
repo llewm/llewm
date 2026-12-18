@@ -209,6 +209,47 @@ copies by the agreed deadline and verify removal.
 See the [single-reviewer pilot](retrieval-context.md#using-stopped-history-captures)
 for offline evaluation.
 
+### Measure calls without recording content
+
+For an approved project-wide measurement on POSIX, use a build that
+supports the following option in every participating process. The mode
+is off by default. A question file, workflow flag and lifecycle label
+are incompatible with this mode.
+
+```sh
+llewm history capture start --metrics-only
+llewm history capture status
+llewm history capture stop
+```
+
+Start before the operations of interest. Stop promptly, even after the
+30-minute limit expires. Only one capture can be active for the project.
+Older binaries cannot participate in a metrics window. They see no
+`window.json`. Use a supporting build to stop it.
+
+Status and stop report `by_tool`, grouped by client and command or tool.
+For recording overhead, inspect entries such as `cli checkpoint create`,
+`mcp continuity_checkpoint` and `mcp continuity_narrative_record`.
+Each group totals calls, failures, request and response bytes and elapsed
+nanoseconds. Durations can overlap. Checkpoint previews share a name with
+writes. Protocol failures use `tools/call` to avoid storing an untrusted
+name. Tool errors count as failures. Coverage follows the CLI and MCP
+boundaries below, excluding hook deliveries, nested service operations
+and capture control commands. This measures Llewm calls across the
+project, including concurrent clients. It cannot see unrelated tools.
+
+The private directory reported at stop contains a `metrics.json` control
+file and individual `call-*.json` records with version, client, name,
+start time, elapsed nanoseconds, failure status and byte counts. No
+question, index snapshot, arguments, results, error text or provider
+usage is saved in this mode. Sizes use the same conventions as workflow
+capture. They are not token counts. The tool may serialize data in memory
+to measure sizes. Logging itself has a cost. Inspect incomplete counts
+for interrupted operations or unreadable records. In-flight calls may
+finish after stop. Treat names, timing and sizes as private and remove
+the directory according to the approved retention schedule. The stopped
+workflow report below requires a full workflow capture.
+
 ### Measure a workflow across questions and handoffs
 
 The default command above still collects only history reads. Add

@@ -72,3 +72,72 @@ func TestWorkflowCaptureBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestMetricsOnlyCapture(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("isolated XDG cache")
+	}
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	ctx, session, _ := toolSchemaSession(t)
+	for _, flag := range []string{"--question-file=forbidden", "--workflow", "--lifecycle=study"} {
+		if err, _ := runCLIError("history", "capture", "start", "--metrics-only", flag); err == nil {
+			t.Fatal("mixed modes accepted", flag)
+		}
+	}
+	var st history.CaptureStatus
+	if err := json.Unmarshal([]byte(runCLI(t, "", "history", "capture", "start", "--metrics-only")), &st); err != nil || !st.MetricsOnly || st.Workflow {
+		t.Fatal(st, err)
+	}
+	if _, err := os.Stat(filepath.Join(st.Path, "window.json")); !os.IsNotExist(err) {
+		t.Fatal("legacy control present")
+	}
+	if _, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "continuity_history_search", Arguments: map[string]any{"query": "hiddenbody"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "hiddenname"}); err == nil {
+		t.Fatal("unknown tool accepted")
+	}
+	runCLI(t, "", "checkpoint", "create", "--task", "hiddenbody", "--task-id", "study", "--summary", "hiddenbody", "--next", "hiddenbody")
+	runCLI(t, `{"session_id":"workflow","hook_event_name":"SessionStart","source":"startup","prompt":"hiddenbody"}`, "hook", "claude-code")
+	if err := json.Unmarshal([]byte(runCLI(t, "", "history", "capture", "stop")), &st); err != nil || st.State != "stopped" || st.Calls != 3 || st.Operations != 0 || st.Incomplete != 0 {
+		t.Fatal(st, err)
+	}
+	if len(st.ByTool) != 3 || st.ByTool["mcp tools/call"].Failures != 1 || st.ByTool["cli checkpoint create"].RequestBytes <= 0 || st.ByTool["mcp continuity_history_search"].ResponseBytes <= 0 {
+		t.Fatal(st.ByTool)
+	}
+	entries, err := os.ReadDir(st.Path)
+	if err != nil || len(entries) != 4 {
+		t.Fatal(entries, err)
+	}
+	seen := map[string]bool{}
+	for _, entry := range entries {
+		if entry.Name() == "metrics.json" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(st.Path, entry.Name()))
+		if err != nil || strings.Contains(string(data), "hidden") {
+			t.Fatal("unexpected data")
+		}
+		var call map[string]any
+		if err := json.Unmarshal(data, &call); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"version", "client", "name", "started", "elapsed_ns", "failed", "request_bytes", "response_bytes"} {
+			if _, ok := call[key]; !ok {
+				t.Fatal("missing", key)
+			}
+		}
+		if len(call) != 8 || call["response_bytes"].(float64) <= 0 {
+			t.Fatal(call)
+		}
+		seen[call["name"].(string)] = call["failed"].(bool)
+	}
+	if len(seen) != 3 || !seen["tools/call"] {
+		t.Fatal(seen)
+	}
+	for _, name := range []string{"checkpoint create", "continuity_history_search"} {
+		if failed, ok := seen[name]; !ok || failed {
+			t.Fatal(seen)
+		}
+	}
+}

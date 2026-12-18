@@ -35,22 +35,33 @@ func (s Service) capturePath(project string) (string, error) {
 	return dir, nil
 }
 
+type CallTotals struct {
+	Calls         int   `json:"calls"`
+	Failures      int   `json:"failures"`
+	RequestBytes  int64 `json:"request_bytes"`
+	ResponseBytes int64 `json:"response_bytes"`
+	ElapsedNS     int64 `json:"elapsed_ns"`
+}
+
 type CaptureStatus struct {
-	Workflow   bool      `json:"workflow,omitempty"`
-	Calls      int       `json:"calls,omitempty"`
-	State      string    `json:"state"`
-	Path       string    `json:"path,omitempty"`
-	Expires    time.Time `json:"expires"`
-	Operations int       `json:"operations"`
-	Incomplete int       `json:"incomplete"`
+	ByTool      map[string]CallTotals `json:"by_tool,omitempty"`
+	MetricsOnly bool                  `json:"metrics_only,omitempty"`
+	Workflow    bool                  `json:"workflow,omitempty"`
+	Calls       int                   `json:"calls,omitempty"`
+	State       string                `json:"state"`
+	Path        string                `json:"path,omitempty"`
+	Expires     time.Time             `json:"expires"`
+	Operations  int                   `json:"operations"`
+	Incomplete  int                   `json:"incomplete"`
 }
 
 type window struct {
-	Workflow  bool      `json:"workflow,omitempty"`
-	Lifecycle string    `json:"lifecycle,omitempty"`
-	ID        string    `json:"id"`
-	Started   time.Time `json:"started"`
-	Expires   time.Time `json:"expires"`
+	MetricsOnly bool      `json:"-"`
+	Workflow    bool      `json:"workflow,omitempty"`
+	Lifecycle   string    `json:"lifecycle,omitempty"`
+	ID          string    `json:"id"`
+	Started     time.Time `json:"started"`
+	Expires     time.Time `json:"expires"`
 }
 
 func (w window) alias(ref string) string {
@@ -97,6 +108,15 @@ func (s Service) StartWindow(ctx context.Context, project, question string, work
 	if strings.TrimSpace(question) == "" || len(question) > 1024 {
 		return empty, errors.New("supply a question of 1-1024 bytes")
 	}
+	return s.startWindow(ctx, project, question, workflow, lifecycle, false)
+}
+
+func (s Service) StartMetrics(ctx context.Context, project string) (CaptureStatus, error) {
+	return s.startWindow(ctx, project, "", false, "", true)
+}
+
+func (s Service) startWindow(ctx context.Context, project, question string, workflow bool, lifecycle string, metrics bool) (CaptureStatus, error) {
+	var empty CaptureStatus
 	base, err := s.capturePath(project)
 	if err != nil {
 		return empty, err
@@ -133,16 +153,21 @@ func (s Service) StartWindow(ctx context.Context, project, question string, work
 		key := sha256.Sum256([]byte(project + "\x00" + lifecycle))
 		w.Lifecycle = fmt.Sprintf("%x", key[:16])
 	}
-	if err = s.snapshot(ctx, project, question, w, dir); err != nil {
+	// Older clients only recognize window.json. Never expose metrics as a
+	// normal history window, even briefly.
+	control := "window.json"
+	if metrics {
+		control = "metrics.json"
+	} else if err = s.snapshot(ctx, project, question, w, dir); err != nil {
 		return empty, err
 	}
-	if err = writePrivate(dir, "window.json", w); err != nil {
+	if err = writePrivate(dir, control, w); err != nil {
 		return empty, err
 	}
 	if err = os.Rename(tmp, active); err != nil {
 		return empty, err
 	}
-	return CaptureStatus{Workflow: w.Workflow, State: "active", Path: active, Expires: w.Expires}, nil
+	return CaptureStatus{MetricsOnly: metrics, Workflow: w.Workflow, State: "active", Path: active, Expires: w.Expires}, nil
 }
 
 type evidence struct {
@@ -214,10 +239,14 @@ func (s Service) snapshot(ctx context.Context, project, question string, w windo
 func readWindow(dir *os.Root) (window, error) {
 	var w window
 	data, err := dir.ReadFile("window.json")
+	if os.IsNotExist(err) {
+		data, err = dir.ReadFile("metrics.json")
+		w.MetricsOnly = true
+	}
 	if err != nil {
 		return w, err
 	}
-	if json.Unmarshal(data, &w) != nil || len(w.ID) < 26 || !filepath.IsLocal(w.ID) || filepath.Base(w.ID) != w.ID || w.ID == "." || w.Expires.Sub(w.Started) != 30*time.Minute {
+	if json.Unmarshal(data, &w) != nil || (w.MetricsOnly && (w.Workflow || w.Lifecycle != "")) || len(w.ID) < 26 || !filepath.IsLocal(w.ID) || filepath.Base(w.ID) != w.ID || w.ID == "." || w.Expires.Sub(w.Started) != 30*time.Minute {
 		return w, errors.New("invalid capture window")
 	}
 	return w, nil
@@ -244,7 +273,7 @@ func (s Service) Capture(project string, stop bool) (CaptureStatus, error) {
 	if err != nil {
 		return status, err
 	}
-	status = CaptureStatus{Workflow: w.Workflow, State: "active", Path: path, Expires: w.Expires}
+	status = CaptureStatus{MetricsOnly: w.MetricsOnly, Workflow: w.Workflow, State: "active", Path: path, Expires: w.Expires}
 	if !time.Now().Before(w.Expires) {
 		status.State = "expired"
 	}
@@ -260,6 +289,9 @@ func (s Service) Capture(project string, stop bool) (CaptureStatus, error) {
 			}
 		}
 	}
+	if w.MetricsOnly {
+		status.ByTool = make(map[string]CallTotals)
+	}
 	files, err := os.ReadDir(status.Path)
 	for _, file := range files {
 		if strings.HasSuffix(file.Name(), ".pending") {
@@ -267,12 +299,48 @@ func (s Service) Capture(project string, stop bool) (CaptureStatus, error) {
 		}
 		if strings.HasPrefix(file.Name(), "call-") && strings.HasSuffix(file.Name(), ".json") {
 			status.Calls++
+			if w.MetricsOnly && !status.addMetric(dir, file) {
+				status.Incomplete++
+			}
 		}
 		if strings.HasPrefix(file.Name(), "op-") && strings.HasSuffix(file.Name(), ".json") {
 			status.Operations++
 		}
 	}
 	return status, err
+}
+
+// Read only the small metadata records produced by this mode. A damaged
+// record must not prevent stopping the window or silently count as zero.
+func (s *CaptureStatus) addMetric(dir *os.Root, file os.DirEntry) bool {
+	info, err := file.Info()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
+		return false
+	}
+	raw, err := dir.ReadFile(file.Name())
+	var m struct {
+		Version      int
+		Client, Name string
+		Failed       *bool
+		Request      *int64 `json:"request_bytes"`
+		Response     *int64 `json:"response_bytes"`
+		Elapsed      *int64 `json:"elapsed_ns"`
+	}
+	if err != nil || json.Unmarshal(raw, &m) != nil || m.Version != 1 || (m.Client != "mcp" && m.Client != "cli") || m.Name == "" || m.Failed == nil ||
+		m.Request == nil || m.Response == nil || m.Elapsed == nil || *m.Request < 0 || *m.Response < 0 || *m.Elapsed < 0 {
+		return false
+	}
+	key := m.Client + " " + m.Name
+	sum := s.ByTool[key]
+	sum.Calls++
+	if *m.Failed {
+		sum.Failures++
+	}
+	sum.RequestBytes += *m.Request
+	sum.ResponseBytes += *m.Response
+	sum.ElapsedNS += *m.Elapsed
+	s.ByTool[key] = sum
+	return true
 }
 
 // A pending file survives interrupted or failed operations. Capture failure
@@ -304,7 +372,7 @@ func (s Service) reserve(project, prefix string) *operation {
 	}
 	w, err := readWindow(dir)
 	now := time.Now()
-	if err != nil || (prefix == "call-" && !w.Workflow) || now.Before(w.Started) || !now.Before(w.Expires) {
+	if err != nil || (w.MetricsOnly && prefix != "call-") || (prefix == "call-" && !w.Workflow && !w.MetricsOnly) || now.Before(w.Started) || !now.Before(w.Expires) {
 		dir.Close()
 		return nil
 	}

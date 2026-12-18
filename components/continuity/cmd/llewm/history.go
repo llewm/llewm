@@ -339,15 +339,23 @@ func writeImportPlanText(cmd *cobra.Command, plan noteimport.Plan) {
 }
 
 func historyCaptureCommand() *cobra.Command {
-	parent := &cobra.Command{Use: "capture", Short: "Freeze a private index and trace project history reads for one question (POSIX)"}
+	parent := &cobra.Command{Use: "capture", Short: "Trace private history reads or measure project tool calls (POSIX)"}
 	var file, lifecycle string
-	var workflow bool
+	var workflow, metrics bool
 	for _, action := range []string{"start", "status", "stop"} {
 		command := &cobra.Command{Use: action, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			return withReadOnlyApp(cmd, func(a *app.App) error {
 				var status history.CaptureStatus
 				var err error
-				if action == "start" {
+				if action == "start" && metrics {
+					if workflow || lifecycle != "" || file != "" {
+						return fmt.Errorf("metrics-only cannot include a question, workflow or lifecycle")
+					}
+					status, err = a.History.StartMetrics(cmd.Context(), a.ProjectID)
+				} else if action == "start" {
+					if file == "" {
+						return fmt.Errorf("supply --question-file or --metrics-only")
+					}
 					f, e := os.Open(file)
 					if e != nil {
 						return e
@@ -375,11 +383,11 @@ func historyCaptureCommand() *cobra.Command {
 			})
 		}}
 		if action == "start" {
-			command.Short = "Snapshot the redacted project index and record all project search/show reads for 30 minutes or until stop"
+			command.Short = "Capture project history for a question or measure calls for up to 30 minutes"
 			command.Flags().BoolVar(&workflow, "workflow", false, "also capture project tool inputs, outputs, deliveries and observed usage")
 			command.Flags().StringVar(&lifecycle, "lifecycle", "", "optional shared study label across workflow episodes (stored hashed)")
 			command.Flags().StringVar(&file, "question-file", "", "private file containing one reviewed question")
-			_ = command.MarkFlagRequired("question-file")
+			command.Flags().BoolVar(&metrics, "metrics-only", false, "record only project CLI and MCP call names, sizes, timing and failure status for up to 30 minutes")
 		}
 		parent.AddCommand(command)
 	}

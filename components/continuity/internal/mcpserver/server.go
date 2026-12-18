@@ -607,6 +607,9 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 						}
 						var response any = result
 						if callErr != nil {
+							if method == "tools/call" {
+								call.ProtocolError()
+							}
 							response = map[string]string{"failure": callErr.Error()}
 						}
 						call.Finish(input, response, failed)
