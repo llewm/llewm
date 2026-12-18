@@ -29,7 +29,7 @@ def terms(title, exclude=()):
     return " ".join(sorted(words, key=len, reverse=True)[:2])
 
 
-def sample(db, root, *, fields=None):
+def sample(db, root, *, fields=None, low=LOW, high=HIGH):
     projects = db.execute("SELECT id,root FROM projects").fetchall()
     if len(projects) != 1 or Path(projects[0][1]).resolve() != root:
         raise ValueError("expected a single project matching the checkout")
@@ -40,13 +40,16 @@ def sample(db, root, *, fields=None):
         SELECT c.id,c.task_id,c.session_id,c.created_at,c.predecessor_checkpoint_id,s.started_at
         FROM checkpoints c JOIN sessions s ON c.session_id=s.id AND c.project_id=s.project_id
         WHERE c.project_id=? AND c.task_id<>'' AND c.session_id<>''""", (project,)):
-        if start and LOW <= instant(at) < HIGH:
+        if start and low <= instant(at) < high:
             rows[ref] = (task, session, instant(at), parent, instant(start))
     evidence = {}
-    for ref, title, summary, action in db.execute("""
-        SELECT id,task_title,summary,next_action FROM checkpoints WHERE project_id=?
-        AND created_at>=? AND created_at<?""", (project, LOW[:10], HIGH[:10])):
-        if ref not in rows or EXCLUDE.search(" ".join([title, summary, action])):
+    # Fetch text only for session-linked IDs inside the normalized UTC bounds.
+    # Raw RFC3339Nano strings do not sort correctly within a second.
+    for ref in rows:
+        title, summary, action = db.execute("""
+            SELECT task_title,summary,next_action FROM checkpoints
+            WHERE project_id=? AND id=?""", (project, ref)).fetchone()
+        if EXCLUDE.search(" ".join([title, summary, action])):
             continue
         if fields is not None:
             fields[ref] = (title, summary, action)
@@ -56,9 +59,9 @@ def sample(db, root, *, fields=None):
     return rows, evidence
 
 
-def continuations(rows, evidence):
+def continuations(rows, evidence, *, low=LOW, high=HIGH):
     for task, session, at, target, start in sorted(rows.values(), key=lambda x: (x[4], x[2])):
-        if target not in evidence or not LOW <= start < at < HIGH:
+        if target not in evidence or not low <= start < at < high:
             continue
         same, previous, when, anchor, _ = rows[target]
         if same != task or previous == session or when >= start or anchor not in evidence:
@@ -162,7 +165,7 @@ def replay(rows, evidence, cases, embed, cross, hide_source=False, equal_prefix=
                 raw=totals, latest_visible=promoted, peak_kib=peak_kib())
 
 
-def local_sample(*, fields=None):
+def local_sample(*, fields=None, low=LOW, high=HIGH):
     root = Path(__file__).resolve().parents[3]
     path = root / ".llewm/continuity/continuity.db"
     if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root):
@@ -173,7 +176,7 @@ def local_sample(*, fields=None):
         db.execute("PRAGMA query_only=ON")
         db.execute("PRAGMA temp_store=MEMORY")
         db.execute("BEGIN")
-        return sample(db, root, fields=fields)
+        return sample(db, root, fields=fields, low=low, high=high)
 
 
 def main(folder):

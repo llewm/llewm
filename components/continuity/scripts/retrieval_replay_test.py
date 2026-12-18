@@ -57,6 +57,14 @@ class ReplayTests(unittest.TestCase):
                            (project, title, at(1), title))
             _, evidence = sample(db, Path.cwd())
             self.assertEqual(list(evidence), ["Allowed"])
+            low = instant("2026-12-15T00:00:00Z")
+            high = instant("2026-12-15T00:00:00.4Z")
+            for ref, stamp in (("low", low), ("inside", "2026-12-15T00:00:00.3Z"), ("high", high)):
+                db.execute("INSERT INTO checkpoints VALUES('local',?,'s','a',?,NULL,'x','y','z')",
+                           (ref, stamp))
+            selected, evidence = sample(db, Path.cwd(), low=low, high=high)
+            self.assertEqual(set(selected), {"low", "inside"})
+            self.assertEqual(set(evidence), set(selected))
             db.execute("INSERT INTO projects VALUES('other','/')")
             with self.assertRaises(ValueError):
                 sample(db, Path.cwd())
