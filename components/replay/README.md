@@ -9,6 +9,8 @@ comparison. The current four-arm protocol remains unchanged.
 See the [writer cost study](writer_hints.md) for a separate synthetic test of
 indexing existing fields and paying for extra retrieval hints.
 The [checkpoint search comparison](enrichment.md) tests paths and local test names against the History index.
+The [historical comparison](history_enrichment.md) evaluates commit metadata
+and local Qwen clues against saved checkpoint pairs.
 
 ## Historical screening
 
