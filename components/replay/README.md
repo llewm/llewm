@@ -8,6 +8,7 @@ See the [specialist entry criteria](specialist.md) for a possible additional
 comparison. The current four-arm protocol remains unchanged.
 See the [writer cost study](writer_hints.md) for a separate synthetic test of
 indexing existing fields and paying for extra retrieval hints.
+The [checkpoint search comparison](enrichment.md) tests paths and local test names against the History index.
 
 ## Historical screening
 

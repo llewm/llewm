@@ -1,0 +1,17 @@
+ref|title|summary|next|file|test
+a|Renew permits|Reject expired credentials outside the grace period.|Check midnight rollover.|license/expiry.go|TestExpiredBadge
+b|Transfer permits|Keep the prior owner in the audit log.|Verify reassignment timestamps.|license/badge.go|TestOwnerChange
+c|Street closures|Exclude blocked edges from route plans.|Check signed diversions.|map/detour.go|TestBlockedStreet
+d|Bus schedule|Correct arrival drift at stops.|Verify route timing.|transit/estimate.go|TestLateArrival
+e|Water readings|Reset the meter after replacement.|Verify sensor calibration.|plant/flow.go|TestLeakingPipe
+f|Sample quality|Suppress unsafe water readings.|Check alert thresholds.|plant/chlorine.go|TestChlorineLimit
+g|Shelf inventory|Count withdrawn titles separately.|Check duplicates.|books/stock.go|TestMissingVolume
+h|Order volumes|Use shelf position for ties.|Check sorting of accents.|books/catalog.go|TestMisplacedBook
+i|Book studio|Refuse overlapping slots.|Check cancellations.|room/reservation.go|TestDoubleBooking
+j|Studio charges|Round rental fees once.|Verify billing totals.|room/invoice.go|TestUnpaidBalance
+k|Harvest totals|Group crop weights by plot.|Recheck after rain.|farm/yield_report.go|TestPickedWeight
+l|Crop health|Flag signs of disease at intake.|Inspect leaves.|farm/blight.go|TestBlightWarning
+m|Permit reminders|Mail the owner before credentials expire.|Check address changes.|license/notice.go|TestExpiredNotice
+n|Route editor|Keep the old map when imports fail.|Check backups.|map/archive.go|TestClosureImport
+o|Room keys|Replace missing keys at reception.|Verify badge access.|studio/locks.go|TestExpiredKey
+p|Farm equipment|Reject missing tractor parts.|Check pressure.|farm/sensor.go|TestPressureSensor
