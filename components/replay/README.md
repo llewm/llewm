@@ -11,6 +11,7 @@ indexing existing fields and paying for extra retrieval hints.
 The [checkpoint search comparison](enrichment.md) tests paths and local test names against the History index.
 The [historical comparison](history_enrichment.md) evaluates commit metadata
 and local Qwen clues against saved checkpoint pairs.
+See the [relationship audit](relationships.md) for task coverage and discovery limits.
 
 ## Historical screening
 
