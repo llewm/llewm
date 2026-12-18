@@ -4,6 +4,9 @@ For new tasks, use the [opt-in prospective workflow](prospective.md) before
 work begins. Run all offline tests with
 `python3 -IB -m unittest discover -s components/replay` from the Git root.
 
+See the [specialist entry criteria](specialist.md) for a possible additional
+comparison. The current four-arm protocol remains unchanged.
+
 ## Historical screening
 
 This reviewer tool screens recorded **continuations** and checks one known
