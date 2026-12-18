@@ -13,6 +13,7 @@ The [historical comparison](history_enrichment.md) evaluates commit metadata
 and local Qwen clues against saved checkpoint pairs.
 See the [relationship audit](relationships.md) for task coverage and discovery limits.
 The [offline task view](task_view.md) defines fields and correction handling.
+See [disposable indexes](derived.md) for Git coverage, drift and cost.
 
 ## Historical screening
 
