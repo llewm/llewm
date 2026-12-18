@@ -6,6 +6,8 @@ work begins. Run all offline tests with
 
 See the [specialist entry criteria](specialist.md) for a possible additional
 comparison. The current four-arm protocol remains unchanged.
+See the [writer cost study](writer_hints.md) for a separate synthetic test of
+indexing existing fields and paying for extra retrieval hints.
 
 ## Historical screening
 

@@ -1,0 +1,29 @@
+target|query
+a|concurrent downloads
+a|parallel file pulls
+b|fetch retry
+b|network interruption attempts
+c|image cache
+c|sideways photo
+d|location metadata
+d|geotag privacy
+e|idle timer
+e|signed out after inactivity
+f|password reset
+f|logout other devices
+g|webhook event identifier
+g|repeated callback
+h|hook signature
+h|fake notification
+i|archive timestamps
+i|old modification dates
+j|absolute paths
+j|directory escape
+k|query refresh
+k|uncommitted search results
+l|case matching
+l|capital letters in suggestions
+-|webhook timeout
+-|download checksum
+-|invoice refunds
+-|image resolution

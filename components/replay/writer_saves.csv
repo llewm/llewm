@@ -1,0 +1,17 @@
+ref|summary|file|short|detail
+a|Limit concurrent downloads to four to avoid socket starvation.|fetch_pool.go|parallel transfers, connection exhaustion|Why throttle incoming files? The cap prevents running out of network handles during bulk pulls.
+b|Retry interrupted downloads twice before reporting failure.|fetch_retry.go|broken transfer, resume attempts|How many times should we try again when the network drops halfway through a file?
+c|Invalidate thumbnails when orientation metadata changes.|image_cache.go|rotated preview, EXIF|Why does a sideways photo still appear after editing? Refresh the cached miniature on rotation.
+d|Strip location metadata before publishing images.|image_privacy.go|GPS removal, photo coordinates|Can shared pictures reveal where they were taken? Remove geotags on public uploads.
+e|Expire inactive sessions after thirty minutes.|idle_timer.go|automatic logout, inactivity|Why did the app sign me out while I was away? The timeout resets on activity.
+f|Revoke active sessions after a password reset.|credential_reset.go|force logout, changed password|Do other devices stay signed in after account recovery? Terminate their existing logins.
+g|Deduplicate webhook deliveries by event identifier.|hook_inbox.go|duplicate notification, replay|Why process a callback only once even if the sender retries? Match the same event ID.
+h|Authenticate webhook deliveries using a shared secret.|hook_signature.go|verify sender, forged callback|How do we know an incoming notification is genuine? Validate its signature before accepting it.
+i|Preserve original timestamps during archive extraction.|unpack_time.go|restore modification dates|Why do unpacked files keep their old age? Retain the stored last modified time.
+j|Reject absolute paths during archive extraction.|unpack_guard.go|unsafe filenames, traversal|Prevent a malicious bundle writing outside the destination directory. Block rooted entries.
+k|Delay search indexing until a transaction commits.|query_refresh.go|stale results, delayed visibility|Why is a new document missing from queries before the write finishes? Wait for commit.
+l|Ignore case when matching search prefixes.|query_fold.go|uppercase autocomplete|Why do capital letters return the same suggestions? Normalize the start of the query.
+m|Use integer cents for invoice totals.|billing_sum.go|currency precision, rounding|How do we avoid floating point errors when adding charges on a bill?
+n|Suppress invoice reminders on weekends.|billing_mail.go|Saturday notices, Sunday email|When should we skip sending overdue payment messages? Only send on business days.
+o|Compress audit segments before upload.|audit_pack.go|smaller log transfers|Why shrink history files before shipping them? Reduce bandwidth for remote storage.
+p|Rotate audit segments daily.|audit_roll.go|midnight log rollover|When do we start a fresh history file? Split the stream by day.
