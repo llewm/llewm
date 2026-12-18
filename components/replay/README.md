@@ -15,6 +15,7 @@ See the [relationship audit](relationships.md) for task coverage and discovery l
 The [offline task view](task_view.md) defines fields and correction handling.
 See [disposable indexes](derived.md) for Git coverage, drift and cost.
 The [traversal comparison](traversal.md) measures abstention and recovery.
+The [context probe](context_probe.md) compares fixed response budgets.
 
 ## Historical screening
 
