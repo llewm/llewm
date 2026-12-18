@@ -18,6 +18,7 @@ The [traversal comparison](traversal.md) measures abstention and recovery.
 The [context probe](context_probe.md) compares fixed response budgets.
 See [history cohorts](cohorts.md) before interpreting full-history coverage.
 The [recording study](recording.md) tests exact field reuse and review cost.
+See [frontier outcomes](outcomes.md) for operator-only aggregation of graded cases.
 
 ## Historical screening
 
