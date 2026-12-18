@@ -24,6 +24,28 @@ Keep the base commit reachable through the study. The tool pins the commit
 and tree digest and later reads raw Git blobs. It never copies the live
 worktree. A clean status cannot prove a reproducible environment.
 
+Before taking a task, the operator can check the proposed base from its
+Git root without supplying a plan or creating a case.
+
+    python3 -IB components/replay/capture.py preflight
+
+The command checks checkout and index state, supported tree entries and
+local Git blob metadata. Keep the returned commit and tree identifiers on
+the operator side. It does not review content, isolation, dependencies or
+data permissions. Only a successful `start` freezes a case.
+
+Use this handoff between the operator and the working session.
+
+1. Before discovery, the operator receives the proposed objective and
+   confirms the scope, reviewer, device and deletion arrangements privately.
+2. The operator prepares and freezes the inputs below. Return only an
+   opaque case label and confirmation that inputs and independent checks
+   were frozen before work. Keep the checks, fingerprint and assignments
+   private.
+3. The worker reports material requirement changes and completion using
+   that label. The operator reconciles usage and closes the original case.
+   Preparing a case does not authorize paid attempts.
+
 Prepare a private `plan.json` with exactly these fields. This synthetic
 example illustrates the format. Replace every example value for real use.
 

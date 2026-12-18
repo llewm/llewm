@@ -82,7 +82,7 @@ def clean_head():
     return head
 
 
-def source(head, dest=None):
+def source(head, dest=None, *, check_blobs=False):
     # Read committed blobs only. Never copy .git, ignored files or working edits.
     tree = git("ls-tree", "-rz", head)
     files = []
@@ -95,6 +95,15 @@ def source(head, dest=None):
                 "unsupported tree entry")
         files.append((path, mode, oid))
     require(files, "empty base")
+    if check_blobs:
+        ids = b"".join(oid + b"\n" for _, _, oid in files)
+        objects = git("cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)",
+                      data=ids).splitlines()
+        require(len(objects) == len(files), "incomplete base")
+        for (_, _, oid), row in zip(files, objects):
+            parts = row.split()
+            require(len(parts) == 3 and parts[:2] == [oid, b"blob"] and parts[2].isdigit(),
+                    "unavailable base blob")
     if dest is not None:
         # Batch raw Git objects so export-ignore, export-subst and local filters
         # cannot change the bytes. Bound each batch by file count.
@@ -238,6 +247,7 @@ def update(state, command, args, case, root):
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("preflight", help="check the Git base without freezing or exporting a case")
     for name in ("start", "change", "usage", "finish", "prepare", "receipt", "review", "score", "status"):
         cmd = commands.add_parser(name)
         cmd.add_argument("case", type=Path)
@@ -253,6 +263,11 @@ def main(argv):
     args = parser.parse_args(argv)
     root = Path(git("rev-parse", "--show-toplevel").decode().strip())
     require(root == Path.cwd(), "run at repository root")
+    if args.command == "preflight":
+        head = clean_head()
+        tree = source(head, check_blobs=True)
+        require(clean_head() == head, "HEAD moved")
+        return dict(head=head, tree=tree, frozen=False)
     case = args.case.resolve()
     outside(case, root)
     path = case / "case.json"
@@ -262,7 +277,7 @@ def main(argv):
         plan = read(args.file)
         validate(plan)
         head = clean_head()
-        freeze = dict(plan=plan, head=head, tree=source(head))
+        freeze = dict(plan=plan, head=head, tree=source(head, check_blobs=True))
         case.mkdir(mode=0o700)
     require(case.stat().st_uid == os.getuid() and not case.stat().st_mode & 0o077,
             "case must be owner-private")

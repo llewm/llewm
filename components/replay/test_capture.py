@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+from unittest.mock import patch
 import subprocess
 import sys
 import tempfile
@@ -54,6 +55,38 @@ class CaptureTest(unittest.TestCase):
         result = self.start()
         self.call("finish", self.file([dict(self.count, id="original")]))
         return result["fingerprint"]
+
+    def test_preflight(self):
+        before = set(Path.cwd().iterdir())
+        result = main(["preflight"])
+        self.assertFalse(result["frozen"])
+        self.assertEqual(set(result), {"head", "tree", "frozen"})
+        self.assertEqual(set(Path.cwd().iterdir()), before)
+        self.assertFalse(self.case.exists())
+        Path("a file").write_text("changed")
+        with self.assertRaisesRegex(ValueError, "dirty checkout"):
+            main(["preflight"])
+        self.commit()
+        self.assertNotEqual(result["tree"], main(["preflight"])["tree"])
+        Path("link").symlink_to("a file")
+        self.commit()
+        with self.assertRaisesRegex(ValueError, "unsupported tree entry"):
+            main(["preflight"])
+
+    def test_unavailable_base(self):
+        from capture import git
+
+        def missing(*args, **kwargs):
+            if args[0] == "cat-file":
+                return b"".join(oid + b" missing\n" for oid in kwargs["data"].splitlines())
+            return git(*args, **kwargs)
+
+        with patch("capture.git", missing):
+            with self.assertRaisesRegex(ValueError, "unavailable base blob"):
+                main(["preflight"])
+            with self.assertRaisesRegex(ValueError, "unavailable base blob"):
+                self.start()
+        self.assertFalse(self.case.exists())
 
     def test_matched(self):
         fingerprint = self.freeze()
