@@ -55,10 +55,7 @@ def select(rows, pool, matches):
     return history.newest(rows, pool, matches[0])
 
 
-def replay():
-    rows, evidence, fields, links, stamps = history.snapshot()
-    cases = history.freeze(rows, evidence, fields)
-    extras, _ = history.metadata(rows, links)
+def score(rows, evidence, stamps, cases, extras):
     ddl = history.schema()
     for arm in ("history", "symbols"):
         docs = {r: (d["title"], (d["body"]+"\n"+clue if
@@ -87,7 +84,15 @@ def replay():
                         count["hit" if choice == target else "abstain" if choice == "-" else "wrong"] += 1
                     else:
                         count["absent_abstain" if choice == "-" else "false"] += 1
-        print(arm, dict(counts))
+        yield arm, dict(counts)
+
+
+def replay():
+    rows, evidence, fields, links, stamps = history.snapshot()
+    cases = history.freeze(rows, evidence, fields)
+    extras, _ = history.metadata(rows, links)
+    for arm, counts in score(rows, evidence, stamps, cases, extras):
+        print(arm, counts)
 
 
 if __name__ == "__main__":
