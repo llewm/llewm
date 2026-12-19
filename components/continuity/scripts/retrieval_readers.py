@@ -4,12 +4,12 @@ from itertools import combinations
 import json
 import math
 from pathlib import Path
-import resource
 import subprocess
 import sys
 from time import perf_counter_ns, process_time_ns
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from retrieval_memory import peak_kib
 from retrieval_blind import DATA, history, packet, read, words
 from retrieval_rank import model
 
@@ -139,7 +139,7 @@ def worker(arm, folder, cases, render=None):
             ids = None
         trials.append(dict(ids=ids if valid(ids, len(rows)) else None, ns=perf_counter_ns() - begin))
     return dict(reader=arm, setup_ns=setup, cpu_ns=process_time_ns() - cpu,
-                peak_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, trials=trials)
+                peak_kib=peak_kib(), trials=trials)
 
 
 def verify(folder, names=HASHES):

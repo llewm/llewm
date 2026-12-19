@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import re
-import resource
 import sqlite3
 import sys
 
@@ -170,6 +169,7 @@ def local_sample(*, fields=None, low=LOW, high=HIGH):
     path = root / ".llewm/continuity/continuity.db"
     if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root):
         raise ValueError("expected checkout-local database")
+    import resource
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     os.environ.update(OPENBLAS_NUM_THREADS="1", TOKENIZERS_PARALLELISM="false", OMP_NUM_THREADS="1")
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:

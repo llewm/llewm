@@ -130,7 +130,7 @@ def fixture():
 def manifest():
     requests, labels, logits = fixture()
     modules = ("shadow", "heldout", "cascade", "context", "displacement", "roles",
-               "pretrained", "blind", "readers", "rank")
+               "pretrained", "blind", "readers", "rank", "memory")
     return dict(version=1, scope="synthetic only", sample="all seven fixtures once",
                 arms=dict(recovery="fullfts + recovery", lexical="fullfts + context",
                           cpu="fullfts + recovery then one simulated cross call"),

@@ -6,6 +6,7 @@ import sys
 from time import perf_counter_ns, process_time_ns
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from retrieval_memory import peak_kib
 from retrieval_blind import checked_model, history, lexical, packet, read, semantic, words
 
 DATA = Path(__file__).with_name("pretrained")
@@ -73,8 +74,7 @@ def run(arm, folder, launched):
             cold = perf_counter_ns() - launched
         trials.append(dict(refs=[r["ref"] for r in rows], bytes=len(payload),
                            answer=answer, cpu_ns=cpu, wall_ns=elapsed))
-    peak = next(int(s.split()[1]) for s in Path("/proc/self/status").read_text().splitlines()
-                if s.startswith("VmHWM:"))
+    peak = peak_kib(high_water=True)
     sqlite_bytes = len(db.serialize()) if arm in ("fts", "fullfts", "fusion") else 0
     vectors = 0 if arm in ("fts", "fullfts") else len(notes)
     if arm in ("chunks", "weighted"):

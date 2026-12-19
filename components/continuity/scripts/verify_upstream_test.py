@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -25,6 +26,21 @@ class VerificationTest(unittest.TestCase):
             with self.subTest(name=name, code=code, stdout=stdout), \
                  patch.object(verify.subprocess, "run", return_value=SimpleNamespace(returncode=code, stdout=stdout)):
                 self.assertEqual(verify.execute("components/continuity", name, ["fixture"]), expected)
+
+    def test_python_checks_use_checkout_binary_and_stop_on_build_failure(self):
+        for code in (0, 1):
+            with self.subTest(code=code), patch.object(verify.subprocess, "run",
+                    return_value=SimpleNamespace(returncode=code)) as run:
+                result = verify.execute("components/continuity", "python-tests", ["suite"])
+                self.assertEqual(result, "failed" if code else "passed")
+                build = run.call_args_list[0].args[0]
+                self.assertEqual(build[:3], ["go", "build", "-o"])
+                self.assertEqual(build[-1], "./cmd/llewm")
+                self.assertEqual(run.call_count, 1 if code else 2)
+                if not code:
+                    path = run.call_args.kwargs["env"]["PATH"].split(os.pathsep)
+                    self.assertEqual(Path(path[0]), Path(build[3]).parent)
+                    self.assertFalse(Path(path[0]).exists())
 
     def test_dirty_source_refused_before_checks(self):
         with tempfile.TemporaryDirectory() as tmp, \

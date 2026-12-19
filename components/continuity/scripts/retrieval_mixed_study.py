@@ -5,11 +5,11 @@ from concurrent.futures import Future
 import json
 import math
 from pathlib import Path
-import resource
 import sys
 from time import perf_counter, process_time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from retrieval_memory import peak_kib
 from retrieval_briefing import GUIDANCE, digest, encode, lexical_order
 from retrieval_mixed_brief import assemble, verify
 from retrieval_pretrained import fuse
@@ -98,8 +98,7 @@ def run(families, arm, folder):
             counts["missed"] += bool(single and escalate)
             rows.append(dict(family=family, question=question, gold=sorted(gold),
                              escalate=escalate, ms=elapsed*1000, **stages))
-    return dict(arm=arm, setup_ms=setup*1000, rss_kib=resource.getrusage(
-        resource.RUSAGE_SELF).ru_maxrss, totals=counts, rows=rows)
+    return dict(arm=arm, setup_ms=setup*1000, rss_kib=peak_kib(), totals=counts, rows=rows)
 
 
 if __name__ == "__main__":

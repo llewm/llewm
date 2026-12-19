@@ -4,11 +4,13 @@ Run from a clean checkout; put --output outside it. Logs stay in the CI run,
 while the portable receipt contains only identities and result states.
 """
 import argparse
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -41,9 +43,18 @@ def execute(component, name, command):
         env["GOWORK"] = "off"
     print(f"{component}: {name}", flush=True)
     try:
-        result = subprocess.run(command, cwd=ROOT / component, env=env,
-                                stdout=subprocess.PIPE if name == "fmt" else None,
-                                text=True, check=False)
+        with (tempfile.TemporaryDirectory() if name == "python-tests" else nullcontext()) as tmp:
+            if name == "python-tests":
+                binary = Path(tmp) / ("llewm.exe" if os.name == "nt" else "llewm")
+                build = subprocess.run(["go", "build", "-o", str(binary), "./cmd/llewm"],
+                                       cwd=ROOT / component, env=env)
+                if build.returncode:
+                    return "failed"
+                env["PATH"] = tmp + os.pathsep + env["PATH"]
+                env["PYTHONUTF8"] = "1"
+            result = subprocess.run(command, cwd=ROOT / component, env=env,
+                                    stdout=subprocess.PIPE if name == "fmt" else None,
+                                    text=True, check=False)
         if name == "fmt" and result.stdout:
             print(result.stdout, flush=True)
         return "passed" if result.returncode == 0 and (name != "fmt" or not result.stdout) else "failed"

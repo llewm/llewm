@@ -1,12 +1,12 @@
 """Synthetic strategy workers. The reader sees scoped records and typed requests."""
 import json
 from pathlib import Path
-import resource
 import sqlite3
 import sys
 from time import process_time, perf_counter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from retrieval_memory import peak_kib
 from retrieval_blind import checked_model, words
 from retrieval_pretrained import fuse
 from retrieval_rank import encode, model
@@ -150,7 +150,7 @@ def run(split, arm, folder):
     return dict(arm=arm, split=split, answers=answers, calls=search.calls,
                 fallback=search.fallbacks, index=search.size, setup=setup, bytes=size,
                 cpu=process_time()-start, p95=sorted(times)[136],
-                peak=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+                peak=peak_kib())
 
 
 def score(folder, split):

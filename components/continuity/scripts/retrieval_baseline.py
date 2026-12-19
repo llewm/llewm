@@ -3,13 +3,13 @@ from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
-import resource
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from retrieval_memory import peak_kib
 from retrieval_snapshot import rows, snapshot
 from rules_ab import Fixture, SEED_SESSION
 
@@ -179,7 +179,7 @@ def run(view):
                     metrics = checked
         return dict(**metrics, build_ms=round(build*1000), storage=size,
                     cold_ms=round(sorted(cold)[18], 2), warm_ms=round(sorted(warm)[18], 2),
-                    peak_kib=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
+                    peak_kib=peak_kib(children=True))
 
 
 if __name__ == "__main__":

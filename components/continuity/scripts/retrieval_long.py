@@ -2,12 +2,12 @@
 import json
 from pathlib import Path
 import re
-import resource
 import sqlite3
 import sys
 from time import perf_counter, process_time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from retrieval_memory import peak_kib
 from retrieval_blind import checked_model, words
 from retrieval_rank import encode, text
 from retrieval_long_cases import cases, digest, FAMILIES, KINDS
@@ -153,7 +153,7 @@ def run(rows, queries, arm, folder, loader=checked_model):
                             ms=(perf_counter()-wall)*1000))
     db.close()
     return dict(setup=setup, update_ms=update_ms, index=size, count=count, fallback=fallback,
-                peak=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, trials=results)
+                peak=peak_kib(), trials=results)
 
 
 def frozen(split):

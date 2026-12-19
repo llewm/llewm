@@ -35,8 +35,9 @@ def lexical(db, notes):
         terms = " OR ".join(f'"{w}"' for w in sorted(words(query)))
         if not terms:
             return []
+        # Resolve floating-point noise in BM25 ties by reference across platforms.
         return [r[0] for r in db.execute(
-            "SELECT ref FROM notes WHERE notes MATCH ? ORDER BY bm25(notes), ref", (terms,))]
+            "SELECT ref FROM notes WHERE notes MATCH ? ORDER BY round(bm25(notes), 12), ref", (terms,))]
     return rank
 
 

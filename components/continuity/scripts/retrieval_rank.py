@@ -9,6 +9,9 @@ import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from retrieval_memory import peak_kib as measure_peak
+
 ARMS = ("lexical", "semantic", "union", "rerank")
 LIMIT = 20
 BUDGET = 8192
@@ -96,11 +99,7 @@ def pack(refs, records):
 
 
 def peak_kib():
-    # Linux ru_maxrss can include the parent high-water mark across exec.
-    for line in Path("/proc/self/status").read_text().splitlines():
-        if line.startswith("VmHWM:"):
-            return int(line.split()[1])
-    raise RuntimeError("Linux VmHWM required")
+    return measure_peak(high_water=True)
 
 
 def worker(folder, models, arm, repeats):
@@ -162,7 +161,6 @@ def measure(folder, models, arm):
 
 
 def main(models):
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from retrieval_pressure import CASES, corpus, visible
     for n, project in enumerate(CASES):
         records, required, task = corpus(project)
