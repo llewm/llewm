@@ -194,6 +194,29 @@ func TestBrokerPaginationDoesNotLoseEvents(t *testing.T) {
 		t.Fatal("pagination skipped events")
 	}
 }
+func TestCanceledBrokerReadsReleaseWAL(t *testing.T) {
+	f := newBrokerFixture(t)
+	// A listener can disconnect as SQLite produces a row. Race that boundary
+	// repeatedly, then check the read lock directly even on Unix, where an
+	// open database can be unlinked successfully.
+	for range 128 {
+		ctx, cancel := context.WithCancel(t.Context())
+		go cancel()
+		_, err := f.s.brokerIdentity(ctx)
+		<-ctx.Done()
+		if err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	}
+	var busy, frames, copied int
+	if err := f.s.db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &copied); err != nil {
+		t.Fatal(err)
+	}
+	if busy != 0 {
+		t.Fatalf("checkpoint blocked after canceled broker reads: %d of %d frames copied", copied, frames)
+	}
+}
+
 func TestBrokerWaitSeesOtherProcessAndCancels(t *testing.T) {
 	f := newBrokerFixture(t)
 	other, err := OpenBroker(f.path, false, "", "")
