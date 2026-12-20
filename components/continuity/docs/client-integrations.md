@@ -26,8 +26,13 @@ without `init` or `--permissions`. Defer project permissions, bootstrap and reco
 verification until project setup. Executable-only installation needs no plugin.
 
 New Claude activations default to personal `local` scope. Use `--scope project`
-for a shared project setting. New Codex activations use the checkout's
-`.codex/config.toml` in a trusted project. The installer stages the matching
+for a shared project setting. Claude Code keeps personal settings in
+`.claude/settings.local.json` and shared settings in `.claude/settings.json`.
+
+Codex has no separate personal project settings file, so it rejects `--scope local`.
+New Codex activations default to `--scope project`, which creates or updates
+`.codex/config.toml` in the checkout. Codex loads it only in trusted projects.
+Committing this file shares the setting with collaborators. The installer stages the matching
 package and registers its marketplace once. Codex refreshes the cache on client
 startup. A `configured` receipt means cache verification is still pending.
 Codex permission rules requested with `--permissions` are user-wide and have

@@ -24,8 +24,14 @@ func installCommand() *cobra.Command {
 		if client != "codex" && client != "claude-code" {
 			return fmt.Errorf("--client must be codex or claude-code")
 		}
-		if scope != "auto" && scope != "local" && scope != "project" && scope != "user" {
-			return fmt.Errorf("--scope must be auto, local, project or user")
+		if err := clientinstall.ValidateScope(client, scope); err != nil {
+			if format == "json" {
+				blocked := clientinstall.Receipt{Client: client, Scope: scope, State: "blocked", Problem: err.Error(), InstalledState: "unknown", Installations: []clientinstall.Installation{}}
+				if writeErr := writeJSON(cmd.OutOrStdout(), blocked); writeErr != nil {
+					return writeErr
+				}
+			}
+			return err
 		}
 		if !dryRun && !interactiveInput(cmd) {
 			return fmt.Errorf("install changes client setup, so run it yourself at a terminal; agents can use --dry-run")
@@ -140,7 +146,7 @@ func installCommand() *cobra.Command {
 		}
 		return err
 	}}
-	cmd.Flags().StringVar(&scope, "scope", "auto", "preserve applicable installations; default new Claude activation to local and Codex activation to project; use user for all projects")
+	cmd.Flags().StringVar(&scope, "scope", "auto", "auto preserves existing scope. New installs default to local for Claude Code and project for Codex.\nlocal   Only you in this checkout (Claude Code only)\nproject This checkout, shareable via Git (.codex/config.toml or .claude/settings.json)\nuser    All your projects")
 	cmd.Flags().StringVar(&client, "client", "", "codex or claude-code (required)")
 	_ = cmd.MarkFlagRequired("client")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "inspect and preview without writing packages or client configuration")

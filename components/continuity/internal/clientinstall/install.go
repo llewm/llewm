@@ -207,13 +207,25 @@ func (s Service) installed(ctx context.Context) (*installedPlugin, error) {
 	return s.installTarget(items)
 }
 
+// ValidateScope rejects unsupported activation requests before inspecting either client.
+func ValidateScope(client, scope string) error {
+	switch scope {
+	case "auto", "project", "user":
+		return nil
+	case "local":
+		if client == "codex" {
+			return fmt.Errorf("Codex does not support --scope local because it has no personal project settings file. Use --scope project for .codex/config.toml (shareable via Git) or --scope user for all projects")
+		}
+		return nil
+	default:
+		return fmt.Errorf("--scope must be auto, local (Claude Code only), project or user")
+	}
+}
+
 func (s Service) installTarget(items []installedPlugin) (*installedPlugin, error) {
 	scope := s.Scope
 	if scope == "" {
 		scope = "user"
-	}
-	if s.Client == "codex" && scope != "auto" && scope != "user" && scope != "project" {
-		return nil, fmt.Errorf("use project or user scope for Codex")
 	}
 	var target *installedPlugin
 	for i := range items {
@@ -420,6 +432,11 @@ func (s Service) Inspect(ctx context.Context) (Receipt, error) {
 	r.Executable = buildinfo.Current()
 	if s.Client != "codex" && s.Client != "claude-code" {
 		return r, fmt.Errorf("client must be codex or claude-code")
+	}
+	if s.Scope != "" {
+		if err := ValidateScope(s.Client, s.Scope); err != nil {
+			return r, err
+		}
 	}
 	if !filepath.IsAbs(s.Root) {
 		return r, fmt.Errorf("installer directory must be absolute")
