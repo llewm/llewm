@@ -100,23 +100,35 @@ func writePrivate(dir *os.Root, name string, v any) error {
 }
 
 func (s Service) StartCapture(ctx context.Context, project, question string) (CaptureStatus, error) {
-	return s.StartWindow(ctx, project, question, false, "")
+	return s.StartWindow(ctx, project, question, false, "", DefaultCaptureDuration)
 }
 
-func (s Service) StartWindow(ctx context.Context, project, question string, workflow bool, lifecycle string) (CaptureStatus, error) {
+const (
+	DefaultCaptureDuration = 30 * time.Minute
+	MaxWorkflowDuration    = 4 * time.Hour
+)
+
+func validCaptureDuration(workflow bool, d time.Duration) bool {
+	return d == DefaultCaptureDuration || (workflow && d > 0 && d <= MaxWorkflowDuration)
+}
+
+func (s Service) StartWindow(ctx context.Context, project, question string, workflow bool, lifecycle string, duration time.Duration) (CaptureStatus, error) {
 	var empty CaptureStatus
 	if strings.TrimSpace(question) == "" || len(question) > 1024 {
 		return empty, errors.New("supply a question of 1-1024 bytes")
 	}
-	return s.startWindow(ctx, project, question, workflow, lifecycle, false)
+	return s.startWindow(ctx, project, question, workflow, lifecycle, false, duration)
 }
 
 func (s Service) StartMetrics(ctx context.Context, project string) (CaptureStatus, error) {
-	return s.startWindow(ctx, project, "", false, "", true)
+	return s.startWindow(ctx, project, "", false, "", true, DefaultCaptureDuration)
 }
 
-func (s Service) startWindow(ctx context.Context, project, question string, workflow bool, lifecycle string, metrics bool) (CaptureStatus, error) {
+func (s Service) startWindow(ctx context.Context, project, question string, workflow bool, lifecycle string, metrics bool, duration time.Duration) (CaptureStatus, error) {
 	var empty CaptureStatus
+	if !validCaptureDuration(workflow, duration) {
+		return empty, fmt.Errorf("custom duration requires workflow and must be positive and at most %s", MaxWorkflowDuration)
+	}
 	base, err := s.capturePath(project)
 	if err != nil {
 		return empty, err
@@ -145,7 +157,7 @@ func (s Service) startWindow(ctx context.Context, project, question string, work
 	}
 	defer dir.Close()
 	now := time.Now().UTC()
-	w := window{ID: rand.Text(), Started: now, Expires: now.Add(30 * time.Minute), Workflow: workflow}
+	w := window{ID: rand.Text(), Started: now, Expires: now.Add(duration), Workflow: workflow}
 	if lifecycle != "" {
 		if !workflow || len(lifecycle) > 128 {
 			return empty, errors.New("lifecycle requires workflow and at most 128 bytes")
@@ -246,7 +258,7 @@ func readWindow(dir *os.Root) (window, error) {
 	if err != nil {
 		return w, err
 	}
-	if json.Unmarshal(data, &w) != nil || (w.MetricsOnly && (w.Workflow || w.Lifecycle != "")) || len(w.ID) < 26 || !filepath.IsLocal(w.ID) || filepath.Base(w.ID) != w.ID || w.ID == "." || w.Expires.Sub(w.Started) != 30*time.Minute {
+	if json.Unmarshal(data, &w) != nil || (w.MetricsOnly && (w.Workflow || w.Lifecycle != "")) || len(w.ID) < 26 || !filepath.IsLocal(w.ID) || filepath.Base(w.ID) != w.ID || w.ID == "." || !validCaptureDuration(w.Workflow, w.Expires.Sub(w.Started)) {
 		return w, errors.New("invalid capture window")
 	}
 	return w, nil

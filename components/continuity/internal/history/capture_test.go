@@ -144,6 +144,51 @@ func TestCaptureExpiryAndIncomplete(t *testing.T) {
 	}
 }
 
+func TestLongWorkflowExpiry(t *testing.T) {
+	f := captureFixture(t)
+	st, err := f.history.StartWindow(f.ctx, f.projectID, "Question", true, "", 4*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := f.history.beginTrace(f.projectID)
+	if op == nil {
+		t.Fatal("missing trace")
+	}
+	w := op.window
+	op.close()
+	if w.Expires.Sub(w.Started) != 4*time.Hour {
+		t.Fatal(w)
+	}
+	for _, tc := range []struct {
+		age, duration           time.Duration
+		workflow, valid, active bool
+	}{
+		{time.Hour, 4 * time.Hour, true, true, true},
+		{4 * time.Hour, 4 * time.Hour, true, true, false},
+		{time.Hour, 4*time.Hour + 1, true, false, false},
+		{time.Hour, 4 * time.Hour, false, false, false},
+		{time.Hour, 0, true, false, false},
+	} {
+		w.Started = time.Now().Add(-tc.age)
+		w.Expires = w.Started.Add(tc.duration)
+		w.Workflow = tc.workflow
+		data, _ := json.Marshal(w)
+		if err := os.WriteFile(filepath.Join(st.Path, "window.json"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.history.Capture(f.projectID, false); (err == nil) != tc.valid {
+			t.Fatalf("%+v: %v", tc, err)
+		}
+		trace := f.history.beginTrace(f.projectID)
+		if trace != nil {
+			trace.close()
+		}
+		if (trace != nil) != tc.active {
+			t.Fatalf("unexpected recording state for %+v", tc)
+		}
+	}
+}
+
 func TestWorkflowUsageWindow(t *testing.T) {
 	f := captureFixture(t)
 	if _, err := f.history.StartCapture(f.ctx, f.projectID, "Read"); err != nil {
@@ -155,7 +200,7 @@ func TestWorkflowUsageWindow(t *testing.T) {
 	if _, err := f.history.Capture(f.projectID, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.history.StartWindow(f.ctx, f.projectID, "Next", true, "group"); err != nil {
+	if _, err := f.history.StartWindow(f.ctx, f.projectID, "Next", true, "group", DefaultCaptureDuration); err != nil {
 		t.Fatal(err)
 	}
 	for i, at := range []time.Time{time.Now().Add(-time.Hour), time.Now(), time.Now().Add(time.Hour)} {

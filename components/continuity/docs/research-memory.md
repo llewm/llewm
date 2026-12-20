@@ -256,17 +256,28 @@ The default command above still collects only history reads. Add
 `--workflow` **only with approval for the broader project-wide data**.
 Start before the agent opens its session if you want the initial delivery.
 Use the same opaque study label on a later question to link a handoff.
-Each question still has its own snapshot, 30-minute maximum and stop.
+Each question has its own snapshot, expiry and stop.
 The label is hashed with the project ID and is optional for a single
 episode. Use a random label instead of a customer name or task title.
 
 ```sh
-llewm history capture start --workflow --lifecycle "$study" --question-file "$private/question.txt"
+llewm history capture start --workflow --duration 4h \
+  --lifecycle "$study" --question-file "$private/question.txt"
 # Perform normal work, including any closeout. Wait for outstanding calls.
 llewm history capture stop
 ```
 
-Use a fresh build in every client. Avoid unrelated activity in the project
+Workflow capture defaults to 30 minutes. To cover a longer task, choose
+a positive duration up to four hours (for example, `90m` or `4h`). Only
+`--workflow` accepts `--duration`. Check the expiry with
+`llewm history capture status`. Expiry stops recording new operations
+without interrupting work. Run `stop` even after expiry. A later window
+with the same lifecycle label cannot recover missed operations.
+
+Before using a custom duration, upgrade all participating clients and
+restart existing MCP servers. Older builds reject windows whose duration
+differs from 30 minutes and cannot record into or stop them.
+Avoid unrelated activity in the project
 and stop promptly. There is no retroactive capture. The new option adds
 the following private records to the same directory.
 

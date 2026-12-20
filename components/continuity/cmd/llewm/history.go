@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -342,11 +343,15 @@ func historyCaptureCommand() *cobra.Command {
 	parent := &cobra.Command{Use: "capture", Short: "Trace private history reads or measure project tool calls (POSIX)"}
 	var file, lifecycle string
 	var workflow, metrics bool
+	var duration time.Duration
 	for _, action := range []string{"start", "status", "stop"} {
 		command := &cobra.Command{Use: action, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			return withReadOnlyApp(cmd, func(a *app.App) error {
 				var status history.CaptureStatus
 				var err error
+				if action == "start" && cmd.Flags().Changed("duration") && !workflow {
+					return fmt.Errorf("--duration requires --workflow")
+				}
 				if action == "start" && metrics {
 					if workflow || lifecycle != "" || file != "" {
 						return fmt.Errorf("metrics-only cannot include a question, workflow or lifecycle")
@@ -372,7 +377,7 @@ func historyCaptureCommand() *cobra.Command {
 					if len(data) > 1025 {
 						return fmt.Errorf("question too long")
 					}
-					status, err = a.History.StartWindow(cmd.Context(), a.ProjectID, strings.TrimSpace(string(data)), workflow, lifecycle)
+					status, err = a.History.StartWindow(cmd.Context(), a.ProjectID, strings.TrimSpace(string(data)), workflow, lifecycle, duration)
 				} else {
 					status, err = a.History.Capture(a.ProjectID, action == "stop")
 				}
@@ -383,7 +388,8 @@ func historyCaptureCommand() *cobra.Command {
 			})
 		}}
 		if action == "start" {
-			command.Short = "Capture project history for a question or measure calls for up to 30 minutes"
+			command.Short = "Capture project history for a question or measure calls"
+			command.Flags().DurationVar(&duration, "duration", history.DefaultCaptureDuration, fmt.Sprintf("workflow only: positive capture duration up to %s (e.g. 90m)", history.MaxWorkflowDuration))
 			command.Flags().BoolVar(&workflow, "workflow", false, "also capture project tool inputs, outputs, deliveries and observed usage")
 			command.Flags().StringVar(&lifecycle, "lifecycle", "", "optional shared study label across workflow episodes (stored hashed)")
 			command.Flags().StringVar(&file, "question-file", "", "private file containing one reviewed question")

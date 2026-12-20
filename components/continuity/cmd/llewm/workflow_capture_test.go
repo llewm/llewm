@@ -22,7 +22,12 @@ func TestWorkflowCaptureBoundaries(t *testing.T) {
 	if err := os.WriteFile(q, []byte("Which card?"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	runCLI(t, "", "history", "capture", "start", "--question-file", q, "--workflow", "--lifecycle", "study")
+	for _, flags := range [][]string{{"--duration=30m"}, {"--workflow", "--duration=0"}, {"--workflow", "--duration=-1m"}, {"--workflow", "--duration=4h1s"}} {
+		if err, _ := runCLIError(append([]string{"history", "capture", "start", "--question-file", q}, flags...)...); err == nil {
+			t.Fatal("accepted", flags)
+		}
+	}
+	runCLI(t, "", "history", "capture", "start", "--question-file", q, "--workflow", "--lifecycle", "study", "--duration", "90m")
 	if _, err := session.ListTools(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +84,7 @@ func TestMetricsOnlyCapture(t *testing.T) {
 	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	ctx, session, _ := toolSchemaSession(t)
-	for _, flag := range []string{"--question-file=forbidden", "--workflow", "--lifecycle=study"} {
+	for _, flag := range []string{"--question-file=forbidden", "--workflow", "--lifecycle=study", "--duration=30m"} {
 		if err, _ := runCLIError("history", "capture", "start", "--metrics-only", flag); err == nil {
 			t.Fatal("mixed modes accepted", flag)
 		}
