@@ -185,6 +185,12 @@ A narrative recorded with `--commit` (MCP `commit`) is the canonical record.
 It adds the exact commit and content-hashed changed-file anchors, commit time,
 and the `commit` trigger. It requires `outcome`, `intent`, `verification`, and
 `limitation` claims; when one does not apply, say why in a claim of that kind.
+Omit redundant changed-file anchors. Supply extra anchors as objects with
+`kind`, `target` and `authority`. Explicit file and region anchors also need
+`content_sha256` (64 lowercase hexadecimal digits). Commit recording reports
+missing claim kinds and invalid anchor hashes together using zero-based input
+indices. MCP schema errors can reject malformed objects before this check.
+
 An optional `interface` claim records an API, command, or migration change.
 
 Recording does not modify Git notes or any other source-repository ref.

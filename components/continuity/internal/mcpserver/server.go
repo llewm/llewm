@@ -1065,7 +1065,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 		page, err := application.History.Show(ctx, application.ProjectID, input.Refs, input.MaxBytes)
 		return nil, page, err
 	})
-	addWriteTool(server, application, &mcp.Tool{Name: "continuity_narrative_record", Description: "Record canonical claims and anchors; commit adds source identity without modifying Git."}, func(ctx context.Context, _ *mcp.CallToolRequest, input NarrativeRecordInput) (*mcp.CallToolResult, Receipt, error) {
+	addWriteTool(server, application, &mcp.Tool{Name: "continuity_narrative_record", Description: "commit needs outcome, intent, verification, limitation claims. Changed files auto-anchored. File/region objects need content_sha256 (64 lowercase hex)."}, func(ctx context.Context, _ *mcp.CallToolRequest, input NarrativeRecordInput) (*mcp.CallToolResult, Receipt, error) {
 		from, err := optionalRFC3339(input.OccurredFrom)
 		if err != nil {
 			return nil, Receipt{}, fmt.Errorf("occurred_from: %w", err)

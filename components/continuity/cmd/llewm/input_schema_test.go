@@ -196,3 +196,35 @@ func TestMCPInputSchemasMatchServiceConstraints(t *testing.T) {
 		}
 	})
 }
+
+func TestMCPCommitNarrativeGuidance(t *testing.T) {
+	ctx, session, _ := toolSchemaSession(t)
+	const name = "continuity_narrative_record"
+	list, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var description string
+	for _, tool := range list.Tools {
+		if tool.Name == name {
+			description = tool.Description
+		}
+	}
+	for _, term := range []string{"outcome", "intent", "verification", "limitation", "content_sha256"} {
+		if !strings.Contains(description, term) {
+			t.Errorf("missing %q in %q", term, description)
+		}
+	}
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: map[string]any{
+		"title": "Test", "creator": "test", "commit": "HEAD",
+		"claims":  []worknarrative.Claim{{Kind: "outcome", Text: "Changed source.", Authority: "caller_asserted"}},
+		"anchors": []worknarrative.Anchor{{Kind: "file", Target: "test.go", Authority: "caller_asserted"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(result.Content)
+	if err != nil || !result.IsError || !strings.Contains(string(body), "missing: intent") || !strings.Contains(string(body), "anchors[0].content_sha256") {
+		t.Fatalf("expected both corrections, got %s (%v)", body, err)
+	}
+}

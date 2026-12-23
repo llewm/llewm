@@ -74,3 +74,27 @@ func TestRecordCommitDoesNotWriteGitNotes(t *testing.T) {
 		t.Fatalf("recording a narrative wrote a Git note: %s", output)
 	}
 }
+
+func TestCommitReportsMissingClaimsAndAnchorHashesTogether(t *testing.T) {
+	record := Record{
+		Claims: []Claim{{Kind: "outcome"}},
+		Anchors: []Anchor{
+			{Kind: "task"},
+			{Kind: "file"},
+			{Kind: "file", ContentSHA256: strings.Repeat("a", 64)},
+			{Kind: "region", ContentSHA256: strings.Repeat("F", 64)},
+		},
+	}
+	_, err := (Service{}).RecordCommit(t.Context(), record, "HEAD", "")
+	if err == nil {
+		t.Fatal("accepted incomplete commit narrative")
+	}
+	for _, want := range []string{"missing: intent, verification, limitation", "anchors[1].content_sha256", "anchors[3].content_sha256", "omit redundant file anchors"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %q in %v", want, err)
+		}
+	}
+	if strings.Count(err.Error(), "anchors[") != 2 {
+		t.Errorf("unexpected anchor errors: %v", err)
+	}
+}

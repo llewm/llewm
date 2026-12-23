@@ -2,6 +2,7 @@ package worknarrative
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -60,7 +61,17 @@ func RequireCommitClaims(claims []Claim) error {
 // RecordCommit validates and anchors a canonical narrative to a commit without
 // modifying the source repository.
 func (s Service) RecordCommit(ctx context.Context, record Record, ref, member string) (Record, error) {
-	if err := RequireCommitClaims(record.Claims); err != nil {
+	// Check caller indices before Git prepends the commit and adds file anchors.
+	issues := []error{RequireCommitClaims(record.Claims)}
+	for i, anchor := range record.Anchors {
+		if err := validateAnchorHash(i, anchor); err != nil {
+			issues = append(issues, err)
+		}
+	}
+	if len(issues) > 1 {
+		issues = append(issues, errors.New("commit already adds changed-file anchors with hashes, omit redundant file anchors"))
+	}
+	if err := errors.Join(issues...); err != nil {
 		return Record{}, err
 	}
 	anchored, _, err := s.AddCommitIn(ctx, record, ref, member)

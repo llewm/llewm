@@ -77,6 +77,17 @@ func text(name, value string, required bool) (string, error) {
 	return value, nil
 }
 
+func validateAnchorHash(index int, a Anchor) error {
+	if a.Kind == "file" || a.Kind == "region" {
+		if !hashPattern.MatchString(a.ContentSHA256) {
+			return fmt.Errorf("anchors[%d].content_sha256: file and region anchors require a lowercase SHA-256 (64 hex digits)", index)
+		}
+	} else if a.ContentSHA256 != "" && !hashPattern.MatchString(a.ContentSHA256) {
+		return fmt.Errorf("anchors[%d].content_sha256: anchor content SHA-256 is invalid", index)
+	}
+	return nil
+}
+
 func relativePath(value string) (string, error) {
 	value = strings.TrimSpace(redact.String(value))
 	value, ok := projectpath.Normalize(value)
@@ -172,11 +183,9 @@ func (s Service) prepare(ctx context.Context, input Record) (Record, string, err
 			if a.Target, err = relativePath(a.Target); err != nil {
 				return Record{}, "", err
 			}
-			if !hashPattern.MatchString(a.ContentSHA256) {
-				return Record{}, "", fmt.Errorf("file and region anchors require a lowercase SHA-256")
-			}
-		} else if a.ContentSHA256 != "" && !hashPattern.MatchString(a.ContentSHA256) {
-			return Record{}, "", fmt.Errorf("anchor content SHA-256 is invalid")
+		}
+		if err := validateAnchorHash(index, *a); err != nil {
+			return Record{}, "", err
 		}
 		a.Drift = ""
 	}
