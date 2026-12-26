@@ -133,9 +133,7 @@ def measure(db, count):
     return dict(totals)
 
 
-def run(study):
-    import tiktoken
-    encoding = tiktoken.get_encoding("o200k_base")
+def read_snapshot(study):
     path = history.ROOT / ".llewm/continuity/continuity.db"
     if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(history.ROOT):
         raise ValueError("expected local database")
@@ -143,7 +141,14 @@ def run(study):
         db.executescript("PRAGMA query_only=ON; PRAGMA temp_store=MEMORY; BEGIN;")
         if db.execute("SELECT root FROM projects").fetchall() != [(str(history.ROOT),)]:
             raise ValueError("expected one matching project")
-        print(json.dumps(study(db, lambda text: len(encoding.encode_ordinary(text))), indent=2))
+        return study(db)
+
+
+def run(study):
+    import tiktoken
+    encoding = tiktoken.get_encoding("o200k_base")
+    result = read_snapshot(lambda db: study(db, lambda text: len(encoding.encode_ordinary(text))))
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":
