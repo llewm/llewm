@@ -64,6 +64,25 @@ def items(db, plan, revision):
             for key, status, note, refs, *scope in rows}
 
 
+def progress_rows(db):
+    """Reconstruct progress arguments in stable recording order."""
+    for plan, rev, task, creator, model, at, change in db.execute("""
+        SELECT id,revision,task_id,creator,model,recorded_at,change_json
+        FROM track_plan_revisions WHERE change_json IS NOT NULL ORDER BY recorded_at,id,revision"""):
+        if not START <= instant(at) < END:
+            continue
+        meta = json.loads(change)
+        if meta.get("kind") != "progress":
+            continue
+        base = meta["comparison_revision"]
+        progress = patch(items(db, plan, base), items(db, plan, rev))
+        if not progress or not model or not creator or base != rev - 1:
+            yield task, None, None
+            continue
+        envelope = dict(id=plan, base_revision=base, creator=creator, model=model, status="proposed")
+        yield task, envelope, progress
+
+
 def measure(db, count):
     totals = Counter()
     by_commit = defaultdict(set)
@@ -99,21 +118,11 @@ def measure(db, count):
         if context:
             totals["context_tokens"] += count(wire(context))
 
-    for plan, rev, task, creator, model, at, change in db.execute("""
-        SELECT id,revision,task_id,creator,model,recorded_at,change_json
-        FROM track_plan_revisions WHERE change_json IS NOT NULL"""):
-        if not START <= instant(at) < END:
-            continue
-        meta = json.loads(change)
-        if meta.get("kind") != "progress":
-            continue
+    for task, envelope, progress in progress_rows(db):
         totals.update(progress=1, direct_task=int(bool(task)))
-        base = meta["comparison_revision"]
-        progress = patch(items(db, plan, base), items(db, plan, rev))
-        if not progress or not model or not creator or base != rev - 1:
+        if progress is None:
             totals["excluded"] += 1
             continue
-        envelope = dict(id=plan, base_revision=base, creator=creator, model=model, status="proposed")
         totals.update(patches=1, patch_tokens=count(wire(dict(envelope, progress=progress))),
                       progress_only_tokens=count(wire(progress)),
                       plan_context_tokens=count(wire(envelope)))
@@ -124,7 +133,7 @@ def measure(db, count):
     return dict(totals)
 
 
-def main():
+def run(study):
     import tiktoken
     encoding = tiktoken.get_encoding("o200k_base")
     path = history.ROOT / ".llewm/continuity/continuity.db"
@@ -134,8 +143,8 @@ def main():
         db.executescript("PRAGMA query_only=ON; PRAGMA temp_store=MEMORY; BEGIN;")
         if db.execute("SELECT root FROM projects").fetchall() != [(str(history.ROOT),)]:
             raise ValueError("expected one matching project")
-        print(json.dumps(measure(db, lambda text: len(encoding.encode_ordinary(text))), indent=2))
+        print(json.dumps(study(db, lambda text: len(encoding.encode_ordinary(text))), indent=2))
 
 
 if __name__ == "__main__":
-    main()
+    run(measure)
