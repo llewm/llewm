@@ -21,6 +21,7 @@ The [recording study](recording.md) tests exact field reuse and review cost.
 The [reference comparison](reference_cost.md) measures exact reuse, retrieval costs and preview savings.
 The [current-work audit](state_cost.md) compares checkpoint and plan progress costs against recovery requirements.
 The [selection experiment](selection.md) measures first-use costs and stale-target safeguards.
+The [identity comparison](identity.md) follows obligations through moves, splits, mergers and reopenings.
 See [frontier outcomes](outcomes.md) for operator-only aggregation of graded cases.
 
 ## Historical screening

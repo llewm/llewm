@@ -82,8 +82,5 @@ fail. Nothing in this representation proves that an agent remembered every
 part of a split. It also requires explicit links across ordinary revision
 changes. These limits leave the storage decision open.
 
-The next comparison should replay identical moves, partial fulfillment,
-unrelated revisions, merges and reopenings with stable obligation IDs.
-Count the links each representation needs, missed residual scope, extra
-agent questions and actual recovery costs. Keep the flat full-target form
-as the control. No production selection, routing or schema changed here.
+The [identity comparison](identity.md) follows these cases through three
+derived indexes. No production selection, routing or schema changed here.
