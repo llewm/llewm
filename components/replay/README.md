@@ -23,6 +23,7 @@ The [current-work audit](state_cost.md) compares checkpoint and plan progress co
 The [selection experiment](selection.md) measures first-use costs and stale-target safeguards.
 The [identity comparison](identity.md) follows obligations through moves, splits, mergers and reopenings.
 The [history and scope audit](checkpoint_scope.md) tests rebuilding candidate identities and catching omitted work.
+The [checkpoint preview](checkpoint_preview.md) shows task-specific scope and remaining work without saving.
 See [frontier outcomes](outcomes.md) for operator-only aggregation of graded cases.
 
 ## Historical screening

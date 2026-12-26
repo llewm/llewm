@@ -76,7 +76,7 @@ def derive(db):
     return addresses, dict(counts)
 
 
-def task_coverage(db):
+def active_bindings(db):
     bindings = defaultdict(set)
     for task, node, status in db.execute("""
         SELECT task_id,roadmap_node_id,status FROM roadmap_task_bindings
@@ -85,6 +85,11 @@ def task_coverage(db):
             bindings[task].add(node)
         else:
             bindings[task].discard(node)
+    return bindings
+
+
+def task_coverage(db):
+    bindings = active_bindings(db)
     counts = Counter()
     for task, total in db.execute("SELECT task_id,count(*) FROM checkpoints GROUP BY task_id"):
         counts["checkpoints"] += total
