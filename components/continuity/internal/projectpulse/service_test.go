@@ -109,3 +109,18 @@ func TestNextRequiresSelectionForSeveralResumableTracks(t *testing.T) {
 		t.Fatalf("ambiguous tracks were ranked or hidden: %#v", pulse)
 	}
 }
+
+func TestLatestSaveDoesNotMakeInactiveTaskCurrent(t *testing.T) {
+	for _, status := range []string{"paused", "blocked", "completed"} {
+		cp := &checkpoint.Checkpoint{ID: "save", Status: status, NextAction: "Inspect history"}
+		s := Service{Checkpoints: fakeCheckpoints{latest: cp}, Roadmap: fakeRoadmap{}}
+		pulse, err := s.Next(context.Background(), "project")
+		if err != nil || pulse.Checkpoint != cp || pulse.RoutingDecision != "no_candidate" || pulse.RecommendedNext != "" {
+			t.Fatalf("%s: %+v %v", status, pulse, err)
+		}
+		explicit, err := s.NextSelected(context.Background(), "project", checkpoint.Selection{CheckpointID: cp.ID})
+		if err != nil || explicit.RecommendedNext != cp.NextAction {
+			t.Fatalf("explicit %s: %+v %v", status, explicit, err)
+		}
+	}
+}

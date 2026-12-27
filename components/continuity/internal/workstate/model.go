@@ -58,6 +58,7 @@ type Summary struct {
 }
 
 type List struct {
+	LatestSaved      *roadmap.SavedTip            `json:"latest_saved,omitempty"`
 	OpenUnbound      int                          `json:"open_unbound,omitempty"`
 	SchemaVersion    int                          `json:"schema_version"`
 	ProjectID        string                       `json:"project_id"`

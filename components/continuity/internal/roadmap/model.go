@@ -83,7 +83,27 @@ type TrackWorkItemRef struct {
 	Status string `json:"status"`
 }
 
+// SavedTip describes project activity independently of session selection.
+type SavedTip struct {
+	ID        string    `json:"id"`
+	TaskID    string    `json:"task_id,omitempty"`
+	Task      string    `json:"task"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type PlanProgress struct {
+	ID        string `json:"id"`
+	Revision  int    `json:"revision"`
+	Status    string `json:"status"`
+	Completed int    `json:"completed"`
+	Total     int    `json:"total"`
+}
+
 type TrackInventoryItem struct {
+	TaskTitle string        `json:"task_title,omitempty"`
+	Progress  *PlanProgress `json:"plan_progress,omitempty"`
+
 	Node                  *NodeRef           `json:"node,omitempty"`
 	NodeRevision          int                `json:"node_revision,omitempty"`
 	BindingState          string             `json:"binding_state"`
@@ -116,6 +136,7 @@ type TrackInventoryOptions struct {
 }
 
 type TrackInventory struct {
+	LatestSaved *SavedTip `json:"latest_saved,omitempty"`
 	// Project-wide, before filters and pagination. Keep one evidence link.
 	OpenUnbound       int                  `json:"open_unbound,omitempty"`
 	UnboundExample    string               `json:"unbound_example,omitempty"`
@@ -468,4 +489,15 @@ type AuthorityMigration struct {
 	FileAuthority       string                 `json:"file_authority"`
 	RecordedAt          time.Time              `json:"recorded_at"`
 	SchemaVersion       int                    `json:"schema_version"`
+}
+
+// OutlineStatus keeps a finished task from closing its enclosing track.
+func (item TrackInventoryItem) OutlineStatus() string {
+	if item.Node != nil {
+		return item.Node.Status
+	}
+	if item.LatestCheckpoint != nil {
+		return item.LatestCheckpoint.Status
+	}
+	return item.BindingState
 }

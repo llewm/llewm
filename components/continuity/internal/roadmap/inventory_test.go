@@ -388,6 +388,14 @@ func TestTrackInventoryOpenOrderingBeforePagination(t *testing.T) {
 		if err != nil || !slices.Equal(ids(all.Items), want) {
 			t.Fatalf("%s: got %v want %v err %v", filter, ids(all.Items), want, err)
 		}
+		if all.LatestSaved == nil || all.LatestSaved.TaskID != "current" || all.Items[0].TaskTitle != "Current unbound task" || all.Items[0].OutlineStatus() != "in_progress" {
+			t.Fatalf("latest activity and title missing: %+v", all)
+		}
+		for _, item := range all.Items {
+			if item.SelectedTaskID == "ready" && item.OutlineStatus() != "accepted" {
+				t.Fatalf("completed precursor hid remaining work: %+v", item)
+			}
+		}
 		var paged []string
 		for offset := 0; offset < len(want); offset += 3 {
 			page, err := service.TrackInventory(ctx, projectID, TrackInventoryOptions{Filter: filter, Limit: 3, Offset: offset})

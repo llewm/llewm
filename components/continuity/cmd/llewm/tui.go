@@ -46,11 +46,10 @@ type terminalSource interface {
 	Decision(ctx context.Context, id string) (decision.Record, error)
 	Backlinks(ctx context.Context, kind, id, revision string) (decision.BacklinkPage, error)
 	Plans(ctx context.Context, nodeID, taskID string) (trackplan.PlanListPage, error)
+	EffectivePlan(ctx context.Context, id string) (*trackplan.Plan, error)
 	Plan(ctx context.Context, id string, revision int) (*trackplan.Plan, error)
 	Ideas(ctx context.Context, status string) (workitem.ListPage, error)
 	Topics(ctx context.Context) ([]topic.Summary, error)
-	// Current returns the latest project-wide saved checkpoint, not live activity or session selection.
-	Current(ctx context.Context) (*checkpoint.Checkpoint, error)
 	HistorySearch(ctx context.Context, options history.SearchOptions) (history.SearchPage, error)
 	HistoryShow(ctx context.Context, refs []string) (history.ShowPage, error)
 }
@@ -64,10 +63,6 @@ type appTerminalSource struct {
 
 func (s appTerminalSource) Sync(ctx context.Context) (historyStatus, error) {
 	return projectSyncStatus(ctx, s.app)
-}
-
-func (s appTerminalSource) Current(ctx context.Context) (*checkpoint.Checkpoint, error) {
-	return s.app.Checkpoints.Latest(ctx, s.app.ProjectID)
 }
 
 func (s appTerminalSource) Work(ctx context.Context, view string) (workstate.List, error) {
@@ -92,6 +87,10 @@ func (s appTerminalSource) Backlinks(ctx context.Context, kind, id, revision str
 
 func (s appTerminalSource) Plans(ctx context.Context, nodeID, taskID string) (trackplan.PlanListPage, error) {
 	return s.app.TrackPlans.ListPlansPage(ctx, s.app.ProjectID, trackplan.PlanListOptions{RoadmapNodeID: nodeID, TaskID: taskID, Limit: 100})
+}
+
+func (s appTerminalSource) EffectivePlan(ctx context.Context, id string) (*trackplan.Plan, error) {
+	return s.app.TrackPlans.EffectivePlan(ctx, s.app.ProjectID, id)
 }
 
 func (s appTerminalSource) Plan(ctx context.Context, id string, revision int) (*trackplan.Plan, error) {
@@ -134,8 +133,6 @@ type planRow struct {
 	depth int
 }
 
-type planProgress struct{ done, total int }
-
 type terminalView struct {
 	consoleIndex int
 	console      terminalConsoleState
@@ -143,14 +140,12 @@ type terminalView struct {
 	work         workstate.List
 	// current is the latest checkpoint and currentTrack the Tracks row it belongs
 	// to, or -1 when that task is not in the listed tracks.
-	current      *checkpoint.Checkpoint
+	current      *roadmap.SavedTip
 	currentTrack int
 	loadedAt     time.Time
-	taskTitles   map[string]string
 	now          func() time.Time
 	timeline     timeline.Page
 	decisions    decision.ListPage
-	progress     map[string]planProgress
 	stack        []*terminalLevel
 	ideas        workitem.ListPage
 	topics       []topic.Summary
@@ -235,7 +230,7 @@ func runTerminal(ctx context.Context, screen tcell.Screen, state *terminalView, 
 		case next := <-ready:
 			if readCtx.Err() == nil {
 				state.work, state.current, state.currentTrack = next.work, next.current, next.currentTrack
-				state.taskTitles, state.progress, state.workIndex = next.taskTitles, next.progress, next.workIndex
+				state.workIndex = next.workIndex
 				state.details, state.detailScroll = next.details, next.detailScroll
 				state.loadedAt, state.refreshError = next.loadedAt, next.refreshError
 				// Other tabs will read current data when next opened.
@@ -309,35 +304,9 @@ func (v *terminalView) load(ctx context.Context) error {
 	return v.detail(ctx)
 }
 
-// loadProgress summarizes one plan per track as completed/total non-superseded items,
-// preferring an accepted or active plan over other statuses.
-func (v *terminalView) loadProgress(ctx context.Context) error {
-	v.progress = map[string]planProgress{}
-	page, err := v.source.Plans(ctx, "", "")
-	if err != nil {
-		return err
-	}
-	chosen := map[string]trackplan.PlanSummary{}
-	for _, summary := range page.Plans {
-		current, seen := chosen[summary.RoadmapNodeID]
-		if !seen || !livePlan(current.Status) && livePlan(summary.Status) {
-			chosen[summary.RoadmapNodeID] = summary
-		}
-	}
-	for _, summary := range chosen {
-		plan, err := v.source.Plan(ctx, summary.ID, summary.Revision)
-		if err != nil {
-			return err
-		}
-		v.progress[summary.RoadmapNodeID] = countProgress(plan.Items)
-	}
-	return nil
-}
-
-func livePlan(status string) bool { return status == "accepted" || status == "active" }
-
 // placeCurrent marks only a checkpoint successfully read in this snapshot.
 func (v *terminalView) placeCurrent() {
+	v.current = v.work.LatestSaved
 	v.currentTrack = currentTrackIndex(v.work.Items, v.current)
 }
 
@@ -348,7 +317,7 @@ func terminalTrackKey(item roadmap.TrackInventoryItem) string {
 	return "task:" + item.SelectedTaskID
 }
 
-func currentTrackIndex(items []roadmap.TrackInventoryItem, current *checkpoint.Checkpoint) int {
+func currentTrackIndex(items []roadmap.TrackInventoryItem, current *roadmap.SavedTip) int {
 	if current == nil || current.TaskID == "" {
 		return -1
 	}
@@ -368,28 +337,11 @@ func currentTrackIndex(items []roadmap.TrackInventoryItem, current *checkpoint.C
 // latestCheckpointGlyph marks the latest saved checkpoint, not observed live activity.
 const latestCheckpointGlyph = "◉"
 
-func (v *terminalView) loadTaskTitles(ctx context.Context) {
-	v.taskTitles = map[string]string{}
-	for _, item := range v.work.Items {
-		if item.Node != nil || item.LatestCheckpoint == nil {
-			continue
-		}
-		cp, err := v.source.Checkpoint(ctx, item.LatestCheckpoint.ID)
-		if err != nil {
-			v.console.errors["task titles"] = err.Error()
-			continue
-		}
-		if cp != nil && cp.TaskID == item.SelectedTaskID {
-			v.taskTitles[item.SelectedTaskID] = cp.Task
-		}
-	}
-}
-
 func (v *terminalView) trackTitle(item roadmap.TrackInventoryItem) string {
 	if item.Node != nil {
 		return item.Node.Title
 	}
-	if title := v.taskTitles[item.SelectedTaskID]; title != "" {
+	if title := item.TaskTitle; title != "" {
 		return title
 	}
 	if v.current != nil && v.current.TaskID == item.SelectedTaskID && v.current.Task != "" {
@@ -441,20 +393,6 @@ func ago(elapsed time.Duration) string {
 		return fmt.Sprintf("%dh ago", int(elapsed.Hours()))
 	}
 	return fmt.Sprintf("%dd ago", int(elapsed.Hours()/24))
-}
-
-func countProgress(items []trackplan.Item) planProgress {
-	var p planProgress
-	for _, item := range items {
-		if item.Status == "superseded" {
-			continue
-		}
-		p.total++
-		if item.Status == "completed" {
-			p.done++
-		}
-	}
-	return p
 }
 
 func (v *terminalView) level() *terminalLevel {
@@ -564,7 +502,6 @@ func (v *terminalView) key(ctx context.Context, e *tcell.EventKey) error {
 		v.work, v.workIndex, v.filter = list, 0, filter
 		delete(v.console.errors, "tracks")
 		v.placeCurrent()
-		v.loadTaskTitles(ctx)
 	case r == 'k' && v.view == "timeline":
 		kind := cycle(terminalKinds, v.kind)
 		page, err := v.source.Timeline(ctx, kind, "")
@@ -645,7 +582,7 @@ func (v *terminalView) toggleSelectedTrackPlan(ctx context.Context) error {
 }
 
 func (v *terminalView) openPlan(ctx context.Context, track string, summary trackplan.PlanSummary) error {
-	plan, err := v.source.Plan(ctx, summary.ID, summary.Revision)
+	plan, err := v.source.EffectivePlan(ctx, summary.ID)
 	if err != nil {
 		return err
 	}
@@ -863,15 +800,13 @@ func (v *terminalView) detail(ctx context.Context) error {
 		} else if item.SelectedTaskID != "" {
 			kind, id = "task", item.SelectedTaskID
 		}
-		if v.workIndex == v.currentTrack && v.current != nil {
-			v.details = append(v.details, fmt.Sprintf("Saved: checkpoint %s (%s), %s", v.current.CreatedAt.Local().Format("01-02 15:04"), ago(v.now().Sub(v.current.CreatedAt)), v.current.Status), "Next: "+v.current.NextAction)
-		} else if item.LatestCheckpoint != nil {
+		if item.LatestCheckpoint != nil {
 			cp := item.LatestCheckpoint
 			v.details = append(v.details, fmt.Sprintf("Saved: checkpoint %s (%s), %s", cp.CreatedAt.Local().Format("01-02 15:04"), ago(v.now().Sub(cp.CreatedAt)), cp.Status), "Next: "+cp.NextAction)
 		}
 		v.details = append(v.details, "Title: "+v.trackTitle(item), "Binding: "+item.BindingState, "Task: "+valueOrUnknown(item.SelectedTaskID), fmt.Sprintf("Unresolved actions: %d  Pending work items: %d", item.UnresolvedActionCount, item.PendingWorkItems))
-		if p, ok := v.progress[trackID(item.Node, "")]; ok && item.Node != nil {
-			v.details = append(v.details, fmt.Sprintf("Plan: %d of %d items completed (p to open)", p.done, p.total))
+		if p := item.Progress; p != nil {
+			v.details = append(v.details, fmt.Sprintf("Plan: %d of %d items completed (p to open) [%s rev %d, %s]", p.Completed, p.Total, p.ID, p.Revision, p.Status))
 		}
 		if len(item.Anomalies) > 0 {
 			v.details = append(v.details, "Findings: "+strings.Join(item.Anomalies, ", "))
@@ -982,12 +917,7 @@ func (v *terminalView) rows(width int) []string {
 	case "tracks":
 		rows.widths = []int{2, 13}
 		for i, item := range v.work.Items {
-			status := item.BindingState
-			if item.LatestCheckpoint != nil {
-				status = item.LatestCheckpoint.Status
-			} else if item.Node != nil {
-				status = item.Node.Status
-			}
+			status := item.OutlineStatus()
 			glyph := statusGlyph(status)
 			var right []string
 			if item.BindingState == "unbound_task" {
@@ -997,8 +927,11 @@ func (v *terminalView) rows(width int) []string {
 				glyph = latestCheckpointGlyph
 				right = append(right, "latest checkpoint")
 			}
-			if p, ok := v.progress[trackID(item.Node, "")]; ok && item.Node != nil {
-				right = append(right, fmt.Sprintf("plan %d/%d", p.done, p.total))
+			if p := item.Progress; p != nil {
+				right = append(right, fmt.Sprintf("plan %d/%d", p.Completed, p.Total))
+				if p.Status == "proposed" {
+					right = append(right, "proposed")
+				}
 			}
 			if len(item.Anomalies) > 0 {
 				right = append(right, fmt.Sprintf("%d findings", len(item.Anomalies)))

@@ -114,14 +114,11 @@ func workCommand() *cobra.Command {
 			if format == "json" {
 				return writeJSON(cmd.OutOrStdout(), pulse)
 			}
-			latest, err := application.Checkpoints.LatestSelected(cmd.Context(), application.ProjectID, selection)
-			if err != nil {
-				return err
-			}
+			latest := pulse.Checkpoint
 			if latest == nil {
 				fmt.Fprintln(cmd.OutOrStdout(), "No checkpoint recorded.")
 			} else {
-				fmt.Fprintf(cmd.OutOrStdout(), "Task: %s\nStatus: %s\nSummary: %s\nNext: %s\n", latest.Task, latest.Status, latest.Summary, latest.NextAction)
+				fmt.Fprintf(cmd.OutOrStdout(), "Task: %s\nStatus: %s\nSummary: %s\nNext: %s\n", latest.Task, latest.Status, latest.Summary, valueOrUnknown(pulse.RecommendedNext))
 				if lags, err := application.CodeBehind(cmd.Context(), latest.ID); err == nil {
 					if line := app.CodeBehindLine(latest.ID, lags); line != "" {
 						fmt.Fprintln(cmd.OutOrStdout(), "Code: "+line)
@@ -326,9 +323,13 @@ func writeWorkSummary(cmd *cobra.Command, application *app.App, limit int, forma
 		return writeJSON(cmd.OutOrStdout(), result)
 	}
 	if result.Checkpoint == nil {
-		fmt.Fprintln(cmd.OutOrStdout(), "Current task: none recorded")
+		fmt.Fprintln(cmd.OutOrStdout(), "Latest saved: none recorded")
 	} else {
-		fmt.Fprintf(cmd.OutOrStdout(), "Current task: %s [%s]\nTask ID: %s\nCheckpoint: %s\n", result.Checkpoint.Task, result.Checkpoint.Status, valueOrUnknown(result.Checkpoint.TaskID), result.Checkpoint.ID)
+		label := "Latest saved"
+		if result.RoutingDecision == "project_latest" && result.Checkpoint.Status == "in_progress" {
+			label = "Current task"
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "%s: %s [%s]\nTask ID: %s\nCheckpoint: %s\n", label, result.Checkpoint.Task, result.Checkpoint.Status, valueOrUnknown(result.Checkpoint.TaskID), result.Checkpoint.ID)
 		fmt.Fprintf(cmd.OutOrStdout(), "Next: %s\n", valueOrUnknown(result.RecommendedNext))
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "Roadmap: %s; review due: %t; routing: %s\n", result.RoadmapFreshness, result.RoadmapReviewDue, result.RoutingDecision)
@@ -344,9 +345,12 @@ func writeWorkSummary(cmd *cobra.Command, application *app.App, limit int, forma
 }
 
 func workItemIdentity(item roadmap.TrackInventoryItem) (string, string, string) {
-	nodeID, title, status := "-", "-", "-"
+	nodeID, title, status := "-", item.TaskTitle, item.OutlineStatus()
 	if item.Node != nil {
-		nodeID, title, status = item.Node.ID, item.Node.Title, item.Node.Status
+		nodeID, title = item.Node.ID, item.Node.Title
+	}
+	if title == "" {
+		title = "-"
 	}
 	return nodeID, title, status
 }
@@ -358,7 +362,11 @@ func writeWorkItemLine(cmd *cobra.Command, item roadmap.TrackInventoryItem) {
 		reference = "task:" + valueOrUnknown(item.SelectedTaskID)
 	}
 	stale := len(item.Anomalies) > 0 || item.LatestCheckpoint != nil && item.LatestCheckpoint.Status == "completed" && item.UnresolvedActionCount > 0
-	fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\tstatus=%s\ttask=%s\tactive=%t blocked=%t resumable=%t stale=%t\n", reference, title, status, valueOrUnknown(item.SelectedTaskID), item.Active, item.Blocked, item.Resumable, stale)
+	fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\tstatus=%s\ttask=%s\tactive=%t blocked=%t resumable=%t stale=%t", reference, title, status, valueOrUnknown(item.SelectedTaskID), item.Active, item.Blocked, item.Resumable, stale)
+	if p := item.Progress; p != nil {
+		fmt.Fprintf(cmd.OutOrStdout(), "\tplan=%s@%d [%s] %d/%d", p.ID, p.Revision, p.Status, p.Completed, p.Total)
+	}
+	fmt.Fprintln(cmd.OutOrStdout())
 }
 
 func writeWorkItemDetail(cmd *cobra.Command, item roadmap.TrackInventoryItem) {

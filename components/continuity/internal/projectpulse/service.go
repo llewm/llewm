@@ -116,7 +116,7 @@ func (service Service) NextSelected(ctx context.Context, projectID string, selec
 		return result, nil
 	}
 
-	if latest != nil && latest.Status != "completed" {
+	if latest != nil && latest.Status == "in_progress" {
 		currentItems := []roadmap.TrackInventoryItem{}
 		if latest.TaskID != "" {
 			current, err := service.Roadmap.TrackInventory(ctx, projectID, roadmap.TrackInventoryOptions{Filter: "all", TaskID: latest.TaskID, Limit: 2, RefLimit: 1})

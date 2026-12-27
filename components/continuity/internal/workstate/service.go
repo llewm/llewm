@@ -163,6 +163,7 @@ func (service Service) List(ctx context.Context, projectID, view string, limit i
 		return List{}, err
 	}
 	result := List{
+		LatestSaved:   inventory.LatestSaved,
 		SchemaVersion: SchemaVersion, ProjectID: projectID, View: view, OpenUnbound: inventory.OpenUnbound, Items: inventory.Items,
 		ReadyItems: []trackplan.ReadyItem{}, InventoryTotal: inventory.Total, InventoryOmitted: inventory.Omitted,
 		Truncated: inventory.Truncated, Authority: "mixed",

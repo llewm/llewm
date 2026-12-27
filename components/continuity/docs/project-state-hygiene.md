@@ -22,6 +22,26 @@ describes the filters, limits, and supported output for each read.
 `node:` and `task:` prefixes disambiguate exact detail. Several active tasks
 may require explicit selection; an inventory is not an assignment.
 
+## Shared project outline
+
+For the same saved state, filter and bounds, agents and people must see the
+same track order, identity, lifecycle, bindings and effective plan progress.
+The Tracks screen opens on `llewm work list --view open --limit 100`. Its
+MCP equivalent is `continuity_work` with `view=list`, `list=open` and
+`limit=100`. The narrower `current` filter covers accepted and active roadmap
+nodes. Session bootstrap can select a different task. The latest project save
+is evidence of activity, independent of that selection. Only the broad open,
+all and everything views include the project-wide latest save.
+
+The inventory supplies row data on each refresh. A bound row shows the
+roadmap status even if its most recent task finished. Unbound rows show the
+checkpoint status. Progress excludes superseded items and reflects linked
+child plans. A pending proposal leaves the operative revision in place.
+For multiple plans the outline prefers accepted or active plans, then
+completed plans, then labelled proposals, breaking ties by plan ID. Drill
+into the plan list for alternatives and revision history. No reader should
+reconstruct these choices from checkpoint timestamps or proposal order.
+
 ## Authority by question
 
 | Question | Source |

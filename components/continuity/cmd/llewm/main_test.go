@@ -187,7 +187,7 @@ func TestCardCommandsAreRetired(t *testing.T) {
 }
 
 func TestWorkSummaryAndStateCheckSupportTextAndJSON(t *testing.T) {
-	testProject(t)
+	root := testProject(t)
 	runCLI(t, "", "init")
 	checkpointID := strings.TrimSpace(runCLI(t, "", "checkpoint", "create", "--task", "Coherent work", "--task-id", "coherent-work", "--summary", "Keep state current", "--next", "Run the hygiene check"))
 	runCLI(t, "", "roadmap", "node", "--id", "coherent-work", "--title", "Coherent work", "--status", "active", "--priority", "5", "--source-path", "AGENTS.md", "--source-ref", "HEAD")
@@ -242,6 +242,39 @@ func TestWorkSummaryAndStateCheckSupportTextAndJSON(t *testing.T) {
 	listJSON := runCLI(t, "", "work", "list", "--view", "active", "--output", "json")
 	if !strings.Contains(listJSON, `"view": "active"`) || !strings.Contains(listJSON, `"inventory_total": 1`) {
 		t.Fatalf("unexpected work list JSON: %s", listJSON)
+	}
+	// A new proposal must not displace the accepted revision in any outline.
+	if err := os.WriteFile(planPath, []byte(`{"id":"coherent-work-plan","base_revision":1,"roadmap_node_id":"coherent-work","task_id":"coherent-work","title":"Coherent work","summary":"More work","status":"proposed","creator":"agent","model":"fixture-model","items":[{"id":"check","position":1,"title":"Run the hygiene check","status":"pending"},{"id":"extra","position":2,"title":"Review","status":"pending"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runCLI(t, "", "track-plan", "record", "--file", planPath)
+	ctx := context.Background()
+	application, err := app.Open(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer application.Close()
+	view := newTerminalView(appTerminalSource{app: application})
+	for _, want := range []string{"0/1", "1/1"} {
+		if want == "1/1" {
+			runCLI(t, "", "track-plan", "progress", "coherent-work-plan", "check", "--base-revision", "2", "--status", "completed", "--note", "Verified hygiene", "--evidence", "checkpoint:"+checkpointID, "--creator", "codex", "--model", "fixture-model")
+		}
+		if err := view.load(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if view.current == nil || view.current.ID != checkpointID || !strings.Contains(view.rows(140)[0], "plan "+want) {
+			t.Fatalf("TUI outline: %v", view.rows(140))
+		}
+		cli := runCLI(t, "", "work", "list", "--view", "open")
+		if err := view.toggleSelectedTrackPlan(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if level := view.level(); level == nil || level.plan == nil || level.plan.Revision != view.work.Items[0].Progress.Revision || len(level.plan.Items) != 1 {
+			t.Fatalf("plan detail differs from outline: %+v", level)
+		}
+		if !strings.Contains(cli, "[accepted] "+want) {
+			t.Fatalf("CLI outline: %s", cli)
+		}
 	}
 }
 
@@ -1509,6 +1542,7 @@ func TestMCPStdio(t *testing.T) {
 		{"continuity_item_capture", map[string]any{"id": "mcp-suggestion", "kind": "task", "title": "Persist the next steps", "body": "Resume without rederiving", "creator": "codex", "task_id": "mcp-smoke", "roadmap_node_id": "continuity.roadmap"}, `"status":"pending"`},
 		{"continuity_item", map[string]any{"status": "open", "task_id": "mcp-smoke"}, `"id":"mcp-suggestion"`},
 		{"continuity_track_plan_record", map[string]any{"id": "mcp-plan", "roadmap_node_id": "continuity.roadmap", "task_id": "mcp-smoke", "title": "MCP plan", "summary": "Persisted next steps", "status": "accepted", "creator": "human-review", "work_item_ids": []string{"mcp-suggestion"}, "items": []map[string]any{{"id": "schema", "position": 0, "title": "Persist schema", "detail": "", "status": "completed", "depends_on": []string{}, "evidence_refs": []string{}, "work_item_ids": []string{"mcp-suggestion"}}, {"id": "reads", "position": 1, "title": "Expose reads", "detail": "", "status": "pending", "depends_on": []string{"schema"}, "evidence_refs": []string{}, "work_item_ids": []string{"mcp-suggestion"}}}}, `"ref":"plan:mcp-plan@1"`},
+		{"continuity_work", map[string]any{"view": "list", "list": "open"}, `"plan_progress":{"completed":1`},
 		{"continuity_track_plan_record", map[string]any{"id": "mcp-proposal", "roadmap_node_id": "continuity.roadmap", "title": "MCP proposal", "summary": "Proposed steps", "status": "proposed", "creator": "agent", "model": "model-x", "items": []map[string]any{{"id": "one", "position": 1, "title": "One", "detail": "First step", "status": "pending", "depends_on": []string{}, "evidence_refs": []string{}, "work_item_ids": []string{}}}}, `"status":"proposed"`},
 		{"continuity_track_plan_record", map[string]any{"id": "mcp-proposal", "status": "accepted", "creator": "human-review"}, `"ref":"plan:mcp-proposal@2","status":"accepted"`},
 		{"continuity_track_plan_record", map[string]any{"id": "mcp-proposal", "status": "proposed", "creator": "agent", "model": "fixture-model", "base_revision": 2, "progress": map[string]any{"item_id": "one", "status": "active"}}, `"ref":"plan:mcp-proposal@3"`},

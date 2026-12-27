@@ -6,7 +6,7 @@ reevaluate repository files for meaning. A recommended next action is a saved
 claim or routing suggestion, not authority to execute it.
 
 Explicit checkpoint/task/session selection wins. Without one, the pulse retains a
-nonterminal structurally current project tip, or inspects resumable tracks.
+structurally current in-progress project tip, or inspects resumable tracks.
 One candidate can be recommended; several require selection; none produces
 `no_candidate`. This pulse routing is distinct from the bootstrap's session-aware
 selection rules. Neither invents task intent from activity.

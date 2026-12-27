@@ -66,13 +66,6 @@ func TestTUIHealthShowsRecordedSyncModeAndDuration(t *testing.T) {
 	}
 }
 
-func (f *fakeTerminalSource) Current(context.Context) (*checkpoint.Checkpoint, error) {
-	if f.currentError != "" {
-		return nil, errors.New(f.currentError)
-	}
-	return f.current, nil
-}
-
 func (f *fakeTerminalSource) Ideas(_ context.Context, status string) (workitem.ListPage, error) {
 	page := workitem.ListPage{}
 	for _, i := range f.ideas {
@@ -118,7 +111,14 @@ func (f *fakeTerminalSource) Work(context.Context, string) (workstate.List, erro
 	if f.workError != "" {
 		return workstate.List{}, errors.New(f.workError)
 	}
-	return f.work, nil
+	if f.currentError != "" {
+		return workstate.List{}, errors.New(f.currentError)
+	}
+	list := f.work
+	if cp := f.current; cp != nil {
+		list.LatestSaved = &roadmap.SavedTip{ID: cp.ID, TaskID: cp.TaskID, Status: cp.Status, Task: cp.Task, CreatedAt: cp.CreatedAt}
+	}
+	return list, nil
 }
 
 func (f *fakeTerminalSource) Timeline(context.Context, string, string) (timeline.Page, error) {
@@ -163,6 +163,10 @@ func (f *fakeTerminalSource) Plans(_ context.Context, nodeID, taskID string) (tr
 	return page, nil
 }
 
+func (f *fakeTerminalSource) EffectivePlan(ctx context.Context, id string) (*trackplan.Plan, error) {
+	return f.Plan(ctx, id, 0)
+}
+
 func (f *fakeTerminalSource) Plan(_ context.Context, id string, revision int) (*trackplan.Plan, error) {
 	var found *trackplan.Plan
 	for i := range f.plans {
@@ -185,6 +189,8 @@ func newFakeTerminal(t *testing.T) (*terminalView, *fakeTerminalSource) {
 		source.timeline.Entries = append(source.timeline.Entries, timeline.Entry{Kind: "checkpoint", Summary: "event", RecordedAt: "2026-09-26T08:43:24Z"})
 	}
 	source.work.InventoryTotal = 12
+	source.work.Items[0].Progress = &roadmap.PlanProgress{ID: "plan-a", Revision: 2, Status: "accepted", Completed: 1, Total: 3}
+	source.work.Items[1].Progress = &roadmap.PlanProgress{ID: "plan-b2", Revision: 1, Status: "accepted", Completed: 1, Total: 2}
 	source.decisions.Decisions = []decision.Summary{{ID: "d1", Title: "Choose local state", Disposition: "accepted"}}
 	source.decisions.Total = 1
 	source.records["d1"] = decision.Record{ID: "d1", Title: "Choose local state", Disposition: "accepted", Rationale: strings.Repeat("rationale words wrap ", 12) + "END"}
@@ -625,6 +631,7 @@ func TestTUIOpensOnTheTrackWithTheLatestSavedCheckpoint(t *testing.T) {
 	checkpointAt := time.Date(2026, 9, 27, 9, 44, 0, 0, time.UTC)
 	view.now = func() time.Time { return checkpointAt.Add(12 * time.Minute) }
 	source.work.Items[2].SelectedTaskID = "task-c"
+	source.work.Items[2].LatestCheckpoint = &roadmap.TrackCheckpoint{ID: "cp", Status: "in_progress", NextAction: "Start slice 2", CreatedAt: checkpointAt}
 	source.current = &checkpoint.Checkpoint{ID: "cp", TaskID: "task-c", Status: "in_progress", NextAction: "Start slice 2", CreatedAt: checkpointAt}
 	if err := view.load(context.Background()); err != nil {
 		t.Fatal(err)
@@ -1151,7 +1158,7 @@ func TestTUIAutoRefreshClearsTransientErrorAndKeepsStatus(t *testing.T) {
 
 func TestTUILoadsNoncurrentTaskTitleFromItsExactCheckpoint(t *testing.T) {
 	v, f := newFakeTerminal(t)
-	f.work.Items = []roadmap.TrackInventoryItem{{SelectedTaskID: "older-task", BindingState: "unbound", LatestCheckpoint: &roadmap.TrackCheckpoint{ID: "older-tip", Status: "paused"}}}
+	f.work.Items = []roadmap.TrackInventoryItem{{SelectedTaskID: "older-task", TaskTitle: "Review queue layout", BindingState: "unbound", LatestCheckpoint: &roadmap.TrackCheckpoint{ID: "older-tip", Status: "paused"}}}
 	f.checkpointRecords["older-tip"] = &checkpoint.Checkpoint{ID: "older-tip", TaskID: "older-task", Task: "Review queue layout"}
 	f.current = &checkpoint.Checkpoint{ID: "latest", TaskID: "different-task", Task: "Other client work", Status: "completed"}
 	at := time.Date(2026, 11, 11, 8, 0, 0, 0, time.UTC)

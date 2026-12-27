@@ -52,13 +52,6 @@ func (v *terminalView) ensureConsole(ctx context.Context) error {
 		v.current, v.currentTrack = nil, -1
 		v.work, err = v.source.Work(ctx, v.filter)
 		if err == nil {
-			v.current, err = v.source.Current(ctx)
-		}
-		if err == nil {
-			v.loadTaskTitles(ctx)
-			err = v.loadProgress(ctx)
-		}
-		if err == nil {
 			v.placeCurrent()
 			if v.currentTrack >= 0 {
 				v.workIndex = v.currentTrack

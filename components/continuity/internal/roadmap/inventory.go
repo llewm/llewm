@@ -282,6 +282,7 @@ func (service Service) TrackInventory(ctx context.Context, projectID string, opt
 				return TrackInventory{}, err
 			}
 		}
+		item.Progress = outlineProgress(plans[node.ID])
 		for _, finding := range planFindings(node.Status, len(activeBindings) > 0, plans[node.ID]) {
 			item.Anomalies = appendUniqueString(item.Anomalies, finding)
 		}
@@ -351,6 +352,10 @@ func (service Service) TrackInventory(ctx context.Context, projectID string, opt
 		}
 	}
 	result := TrackInventory{OpenUnbound: unbound, UnboundExample: example, UnboundCheckpoint: tip, SchemaVersion: SchemaVersion, ProjectID: projectID, Filter: options.Filter, Items: []TrackInventoryItem{}, Total: len(filtered), Offset: options.Offset, Limit: options.Limit, Authority: "mixed", Disclaimer: "Roadmap, binding, checkpoint, and work item meaning is caller asserted; counts, joins, lifecycle structure, anomaly codes, ordering, and filters are deterministic observations. Resumable states are structural visibility, not selection, scheduling, or authority to execute work."}
+	// Keep project-wide activity out of targeted reads such as unbound or blocked.
+	if current != nil && options.TaskID == "" && options.RoadmapNodeID == "" && oneOf(options.Filter, "open", "all", "everything") {
+		result.LatestSaved = &SavedTip{ID: current.ID, TaskID: current.TaskID, Task: current.Task, Status: current.Status, CreatedAt: current.CreatedAt}
+	}
 	start := options.Offset
 	if start > len(filtered) {
 		start = len(filtered)
@@ -580,6 +585,7 @@ func (service Service) inventoryActions(ctx context.Context, projectID string, t
 
 func (service Service) enrichInventoryItem(ctx context.Context, projectID string, item *TrackInventoryItem, state inventoryTaskState, refLimit int) error {
 	item.LatestCheckpoint = state.Latest
+	item.TaskTitle = state.Title
 	if state.Latest == nil {
 		item.Anomalies = appendUniqueString(item.Anomalies, "missing_checkpoint")
 	}
@@ -800,42 +806,63 @@ func appendUniqueString(values []string, value string) []string {
 	return append(values, value)
 }
 
-type planState struct {
-	status    string
-	openItems int
+// Prefer operative work, then finished work, then an explicitly labelled
+// proposal. The query orders plans by ID for deterministic ties.
+func outlineProgress(plans []PlanProgress) *PlanProgress {
+	var selected *PlanProgress
+	for i := range plans {
+		p := &plans[i]
+		switch p.Status {
+		case "active", "accepted":
+			return p
+		case "completed":
+			if selected == nil || selected.Status == "proposed" {
+				selected = p
+			}
+		case "proposed":
+			if selected == nil {
+				selected = p
+			}
+		}
+	}
+	return selected
 }
 
-// latestPlanStates returns the latest revision status and open-item count of each
+// latestPlanStates returns the effective revision and progress of each
 // track plan, grouped by roadmap node.
-func (service Service) latestPlanStates(ctx context.Context, projectID string) (map[string][]planState, error) {
-	rows, err := service.DB.QueryContext(ctx, `SELECT p.roadmap_node_id, p.id,p.status,
+func (service Service) latestPlanStates(ctx context.Context, projectID string) (map[string][]PlanProgress, error) {
+	rows, err := service.DB.QueryContext(ctx, `SELECT p.roadmap_node_id, p.id,p.revision,p.status,
  EXISTS(SELECT 1 FROM track_plan_items i WHERE i.project_id=p.project_id AND i.plan_id=p.id AND i.plan_revision=p.revision AND i.child_plan_id<>''),
-		(SELECT COUNT(*) FROM track_plan_items i WHERE i.project_id=p.project_id AND i.plan_id=p.id AND i.plan_revision=p.revision AND i.status NOT IN ('completed','superseded'))
+		(SELECT COUNT(*) FROM track_plan_items i WHERE i.project_id=p.project_id AND i.plan_id=p.id AND i.plan_revision=p.revision AND i.status='completed'),
+		(SELECT COUNT(*) FROM track_plan_items i WHERE i.project_id=p.project_id AND i.plan_id=p.id AND i.plan_revision=p.revision AND i.status!='superseded')
 		FROM track_plan_revisions p
 		JOIN (SELECT id, COALESCE(MAX(CASE WHEN status!='proposed' THEN revision END),MAX(revision)) revision FROM track_plan_revisions WHERE project_id=? GROUP BY id) latest ON latest.id=p.id AND latest.revision=p.revision
-		WHERE p.project_id=?`, projectID, projectID)
+		WHERE p.project_id=? ORDER BY p.id`, projectID, projectID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	states := map[string][]planState{}
+	states := map[string][]PlanProgress{}
 	for rows.Next() {
-		var node, id string
+		var node string
 		var linked bool
-		var state planState
-		if err = rows.Scan(&node, &id, &state.status, &linked, &state.openItems); err != nil {
+		var state PlanProgress
+		if err = rows.Scan(&node, &state.ID, &state.Revision, &state.Status, &linked, &state.Completed, &state.Total); err != nil {
 			return nil, err
 		}
 		if linked {
-			p, err := (trackplan.Service{DB: service.DB}).EffectivePlan(ctx, projectID, id)
+			p, err := (trackplan.Service{DB: service.DB}).EffectivePlan(ctx, projectID, state.ID)
 			if err != nil {
 				return nil, err
 			}
-			state.status = p.Status
-			state.openItems = 0
+			state.Status, state.Revision = p.Status, p.Revision
+			state.Completed, state.Total = 0, 0
 			for _, item := range p.Items {
-				if item.Status != "completed" && item.Status != "superseded" {
-					state.openItems++
+				if item.Status == "completed" {
+					state.Completed++
+				}
+				if item.Status != "superseded" {
+					state.Total++
 				}
 			}
 		}
@@ -847,10 +874,10 @@ func (service Service) latestPlanStates(ctx context.Context, projectID string) (
 // planFindings reports track-plan drift for one roadmap node. Nodes with an
 // explicit task binding are expected to have a reviewed plan; older nodes without
 // bindings predate track plans and are not flagged as missing one.
-func planFindings(nodeStatus string, bound bool, plans []planState) []string {
-	var live []planState
+func planFindings(nodeStatus string, bound bool, plans []PlanProgress) []string {
+	var live []PlanProgress
 	for _, plan := range plans {
-		if plan.status != "superseded" {
+		if plan.Status != "superseded" {
 			live = append(live, plan)
 		}
 	}
@@ -865,15 +892,15 @@ func planFindings(nodeStatus string, bound bool, plans []planState) []string {
 	}
 	reviewed, finished := false, true
 	for _, plan := range live {
-		reviewed = reviewed || plan.status != "proposed"
-		finished = finished && plan.status == "completed" && plan.openItems == 0
+		reviewed = reviewed || plan.Status != "proposed"
+		finished = finished && plan.Status == "completed" && plan.Completed == plan.Total
 	}
 	if bound && !reviewed {
 		findings = append(findings, "track_plan_unreviewed")
 	}
 	if nodeStatus == "deferred" || nodeStatus == "proposed" {
 		for _, plan := range live {
-			if plan.status == "accepted" || plan.status == "active" {
+			if plan.Status == "accepted" || plan.Status == "active" {
 				findings = append(findings, "work_on_inactive_node")
 				break
 			}

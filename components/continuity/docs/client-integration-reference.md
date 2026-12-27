@@ -509,6 +509,8 @@ small deterministic advisory comparing substantial discovery activity with
 task-linked durable output. It is omitted for light activity, never contains tool
 results, and never blocks the checkpoint.
 
+MCP API 148 adds optional `task_title`, `plan_progress` and `latest_saved` fields to [work views](project-state-hygiene.md#shared-project-outline).
+
 MCP API 147 adds an optional [task scope notice](checkpoints.md#task-scope-at-checkpoint-time)
 to `continuity_checkpoint`. Check `preflight.scope_notice` in a dry run or
 `scope_notice` on the save receipt. Remaining phases can require attention
