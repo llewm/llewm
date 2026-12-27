@@ -92,6 +92,11 @@ and work-item state without a model. Filters include open, all, everything, curr
 active, resumable, blocked, anomalous and stale. Counts, bounds and exact references
 make omissions and ambiguity visible.
 
+`llewm work list --view blocked` includes open tasks whose latest checkpoint
+is blocked, even without a roadmap node. For a nonterminal track, the selected
+task can mark the inventory entry blocked without changing the node's status.
+Roadmap blockers and unresolved dependencies also count independently.
+
 Resumable is a structural classification, not an assignment.
 Missing checkpoints, ambiguous bindings, terminal-state differences and stale
 evidence stay visible; the read does not repair them.

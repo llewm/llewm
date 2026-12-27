@@ -286,7 +286,7 @@ func (service Service) TrackInventory(ctx context.Context, projectID string, opt
 		for _, finding := range planFindings(node.Status, len(activeBindings) > 0, plans[node.ID]) {
 			item.Anomalies = appendUniqueString(item.Anomalies, finding)
 		}
-		classifyInventoryItem(&item, node.Status)
+		classifyInventoryItem(&item, node.Status, tasks[item.SelectedTaskID])
 		items = append(items, item)
 	}
 	for taskID, state := range tasks {
@@ -297,7 +297,7 @@ func (service Service) TrackInventory(ctx context.Context, projectID string, opt
 		if err := service.enrichInventoryItem(ctx, projectID, &item, state, options.RefLimit); err != nil {
 			return TrackInventory{}, err
 		}
-		classifyInventoryItem(&item, "")
+		classifyInventoryItem(&item, "", state)
 		items = append(items, item)
 	}
 	// Match the console's current checkpoint, without promoting the last
@@ -667,10 +667,12 @@ func (service Service) enrichWorkItems(ctx context.Context, projectID string, it
 	return rows.Err()
 }
 
-func classifyInventoryItem(item *TrackInventoryItem, roadmapStatus string) {
+func classifyInventoryItem(item *TrackInventoryItem, roadmapStatus string, state inventoryTaskState) {
 	item.CurrentFocus = roadmapStatus == "accepted" || roadmapStatus == "active"
 	item.Active = roadmapStatus == "active"
-	item.Blocked = roadmapStatus == "blocked" || len(item.Relationships.BlockedBy) > 0 || len(item.Relationships.UnresolvedDependencies) > 0
+	// A task can be blocked independently of its node, or have no node at all.
+	taskBlocked := taskOpen(state) && state.Latest.Status == "blocked" && !oneOf(roadmapStatus, "completed", "abandoned", "superseded")
+	item.Blocked = taskBlocked || roadmapStatus == "blocked" || len(item.Relationships.BlockedBy) > 0 || len(item.Relationships.UnresolvedDependencies) > 0
 	for _, task := range item.Tasks {
 		if task.TaskID != item.SelectedTaskID {
 			continue
@@ -810,7 +812,7 @@ func inventorySortKey(item TrackInventoryItem, tasks map[string]inventoryTaskSta
 		rank = 0
 	case status == "deferred":
 		rank = 5
-	case item.Blocked || taskOpen(state) && state.Latest.Status == "blocked":
+	case item.Blocked:
 		rank = 2
 	case status == "active" || taskOpen(state) && state.Latest.Status == "in_progress":
 		rank = 1

@@ -327,6 +327,27 @@ func TestTrackInventorySelectsTheOpenTaskAndHidesFinishedUnboundTasks(t *testing
 	}
 }
 
+func TestBlockedCheckpointRespectsTrackAndTaskLifecycle(t *testing.T) {
+	for _, tc := range []struct {
+		status, lifecycle string
+		blocked           bool
+	}{
+		{"active", "active", true},
+		{"completed", "active", false},
+		{"active", "superseded", false},
+	} {
+		state := inventoryTaskState{Lifecycle: tc.lifecycle, Latest: &TrackCheckpoint{Status: "blocked"}}
+		item := TrackInventoryItem{
+			SelectedTaskID: "task", LatestCheckpoint: state.Latest,
+			Tasks: []TrackTaskRef{{TaskID: "task", Managed: true, LifecycleStatus: tc.lifecycle}},
+		}
+		classifyInventoryItem(&item, tc.status, state)
+		if item.Blocked != tc.blocked || (item.Blocked && item.Resumable) {
+			t.Errorf("node %s task %s: blocked=%v resumable=%v", tc.status, tc.lifecycle, item.Blocked, item.Resumable)
+		}
+	}
+}
+
 // Exercise the real join and page boundary: neither a high numeric priority
 // nor a terminal track's stale checkpoint may bury current/open work.
 func TestTrackInventoryOpenOrderingBeforePagination(t *testing.T) {
@@ -375,6 +396,13 @@ func TestTrackInventoryOpenOrderingBeforePagination(t *testing.T) {
 			result = append(result, id)
 		}
 		return result
+	}
+	blocked, err := service.TrackInventory(ctx, projectID, TrackInventoryOptions{Filter: "blocked"})
+	if err != nil || !slices.Equal(ids(blocked.Items), []string{"blocked", "loose-blocked"}) {
+		t.Fatalf("blocked tracks and tasks: %v err %v", ids(blocked.Items), err)
+	}
+	if task := blocked.Items[1]; !task.Blocked || task.Resumable || task.Node != nil || task.OutlineStatus() != "blocked" {
+		t.Fatalf("blocked unbound task: %+v", task)
 	}
 	for _, filter := range []string{"open", "all", "everything"} {
 		want := slices.Clone(wantOpen)
