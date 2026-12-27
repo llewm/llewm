@@ -6,6 +6,9 @@ plans, joined work views and attributable proposals. These are descriptive state
 not an execution queue. A completed tangent must not silently replace the intended
 task or turn an unreviewed proposal into an assignment.
 
+See [Intent lifecycle and binding review](intent-lifecycle.md) for the read-only
+`llewm work intents` view and the proposed transition rules.
+
 ## State boundaries
 
 - Roadmap nodes describe planning state.
