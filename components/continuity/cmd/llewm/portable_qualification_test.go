@@ -108,7 +108,7 @@ func TestPortableMemoryTwoProjectCLIQualification(t *testing.T) {
 		"work_item": 2, "work_item_disposition": 1, "work_item_link": 1, "roadmap_binding": 1, "roadmap_link": 1, "roadmap_node": 2,
 		"roadmap_review_routine": 1, "roadmap_sync": 1,
 		"work_narrative": 2, "work_narrative_supersession": 1,
-		"track_plan": 1,
+		"track_plan": 1, "task_lineage_event": 2, "roadmap_task_binding": 1,
 	}
 	if !reflect.DeepEqual(inspection.RecordCounts, wantRecordCounts) {
 		t.Fatalf("complete-profile record counts mismatch: got=%#v want=%#v", inspection.RecordCounts, wantRecordCounts)
@@ -305,6 +305,12 @@ func seedCompletePortableProfile(t *testing.T, root string) {
 		t.Fatal(err)
 	}
 
+	if _, err := application.Roadmap.AppendTaskBinding(ctx, roadmap.TaskBinding{
+		ProjectID: application.ProjectID, RoadmapNodeID: node.ID, TaskID: "portable-memory",
+		Status: "active", Reason: "Reviewed association", RequestKey: "portable-bind",
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := application.Checkpoints.TransitionTask(ctx, checkpoint.TaskTransition{ProjectID: application.ProjectID, Operation: "start", TaskID: "portable-source", RequestKey: "portable-start-source"}); err != nil {
 		t.Fatal(err)
 	}
@@ -365,7 +371,7 @@ func qualificationPortableRows(t *testing.T, root string) int {
 		t.Fatal(err)
 	}
 	defer application.Close()
-	tables := []string{"actor_invocations", "checkpoints", "checkpoint_actions", "checkpoint_action_transitions", "work_narratives", "work_item_dispositions", "work_item_links", "work_items", "roadmap_file_bindings", "roadmap_node_links", "roadmap_nodes", "roadmap_review_routines", "roadmap_sync_runs", "track_plan_revisions", "portable_import_receipts"}
+	tables := []string{"task_lineage_events", "roadmap_task_bindings", "actor_invocations", "checkpoints", "checkpoint_actions", "checkpoint_action_transitions", "work_narratives", "work_item_dispositions", "work_item_links", "work_items", "roadmap_file_bindings", "roadmap_node_links", "roadmap_nodes", "roadmap_review_routines", "roadmap_sync_runs", "track_plan_revisions", "portable_import_receipts"}
 	rows := 0
 	for _, table := range tables {
 		query := fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE project_id=?", table)

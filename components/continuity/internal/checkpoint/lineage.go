@@ -180,15 +180,25 @@ func (s Service) TransitionTask(ctx context.Context, input TaskTransition) (Task
 	input.ID = activity.NewID()
 	input.Authority = "caller_asserted"
 	input.CreatedAt = time.Now().UTC()
-	_, err = tx.ExecContext(ctx, `INSERT INTO task_lineage_events(id,project_id,operation,task_id,target_task_id,checkpoint_id,request_key,request_hash,reason,created_at)
-		VALUES(?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,?,NULLIF(?,''),?)`, input.ID, input.ProjectID, input.Operation, input.TaskID, input.TargetTaskID, input.CheckpointID, input.RequestKey, hash, input.Reason, input.CreatedAt.Format(time.RFC3339Nano))
-	if err != nil {
+	if err := InsertTaskTransition(ctx, tx, input); err != nil {
 		return TaskTransition{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return TaskTransition{}, err
 	}
 	return input, nil
+}
+
+// InsertTaskTransition stores an already validated transition. Historical replay
+// preserves its original identity and time without re-running a live tip check.
+func InsertTaskTransition(ctx context.Context, tx *sql.Tx, input TaskTransition) error {
+	hash, err := taskTransitionHash(input)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO task_lineage_events(id,project_id,operation,task_id,target_task_id,checkpoint_id,request_key,request_hash,reason,created_at)
+		VALUES(?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,?,NULLIF(?,''),?)`, input.ID, input.ProjectID, input.Operation, input.TaskID, input.TargetTaskID, input.CheckpointID, input.RequestKey, hash, input.Reason, input.CreatedAt.Format(time.RFC3339Nano))
+	return err
 }
 
 func taskTransitionHash(input TaskTransition) (string, error) {

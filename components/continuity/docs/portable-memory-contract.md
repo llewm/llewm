@@ -45,8 +45,8 @@ it cannot assert routing facts different from the validated payload.
 
 ## Current record families
 
-The codec supports checkpoints/actions/contexts/branches, fork resolutions,
-roadmap nodes/bindings/links/review routines/syncs/releases, work narratives and
+The codec supports checkpoints/actions/contexts/branches, task lifecycle events,
+fork resolutions, roadmap nodes/file and task bindings/links/review routines/syncs/releases, work narratives and
 supersession, work items/dispositions/links, track plans, actor invocations,
 decisions, topics/aliases/links, procedures, resources/notes, pins, coverage cells,
 lease stamps/stale-write resolutions, and usage-session summaries.
@@ -60,6 +60,35 @@ Raw events, sessions, per-request usage samples, database/WAL/SHM files, credent
 backups, transcripts and raw archives are excluded. Derived indexes are rebuilt,
 not treated as portable authority. Consult the manifest's omissions rather than
 assuming every local table or source body is included.
+
+### Task history
+
+Format 3 includes two additional schema-1 record families.
+
+- `task_lineage_event` preserves the event ID, operation, task and optional
+  target, checkpoint, time and redacted reason. A transition identifies its
+  source origin, and supersession also identifies the replacement's origin.
+  Import checks the checkpoint's task and validates origins and terminal events
+  against local and incoming history together. Conflicting origins or terminal
+  events stop the import transaction. A terminal event must still name the
+  latest checkpoint, including work saved independently on another peer.
+  Review both histories before retrying.
+- `roadmap_task_binding` identifies each node/task pair by the SHA-256 of its
+  JSON string pair and carries the original assertion revision. Import requires
+  the exact node revision and a task represented by a checkpoint or managed
+  origin. Both active and superseded assertions survive replay.
+
+Request keys and retry hashes stay local. Import creates deterministic local
+receipts. Replaying an identical envelope adds no operational rows.
+
+Upgrade each peer before relying on shared task state. Older History sync readers
+can defer unknown families, and older strict bundle readers can reject them.
+Older bundles still import without inventing bindings or lifecycle transitions.
+The first upgraded capture re-reads existing rows even if an older cursor already
+acknowledged their inserts. Sync the host that holds the original rows first,
+then the other peers. Compare `llewm work list --view open --limit 100` and
+`llewm work show task:ID` for the affected tasks. A peer without the original
+rows cannot reconstruct them from checkpoint text.
 
 ## Privacy and bounds
 
@@ -174,6 +203,7 @@ From `components/continuity/`:
 ```sh
 go test ./cmd/llewm -run '^TestPortableMemoryTwoProjectCLIQualification$' -v
 go test ./internal/portable
+go test ./internal/recordsync -run '^TestTaskHistory'
 go test ./internal/memsync
 ```
 

@@ -58,8 +58,9 @@ var deltaColumns = map[string][]string{
 	"track_plan_revisions": {"id", "revision"},
 	"reviewed_procedures":  {"procedure_id", "revision"},
 	"work_items":           {"id"}, "work_item_dispositions": {"id"}, "work_item_links": {"id"},
-	"work_narratives": {"id"},
-	"roadmap_nodes":   {"node_id", "revision"}, "roadmap_file_bindings": {"id"},
+	"work_narratives":     {"id"},
+	"task_lineage_events": {"id"}, "roadmap_task_bindings": {"roadmap_node_id", "task_id", "revision"},
+	"roadmap_nodes": {"node_id", "revision"}, "roadmap_file_bindings": {"id"},
 	"roadmap_node_links": {"id"}, "roadmap_review_routines": {"routine_id", "revision"},
 	"roadmap_sync_runs": {"id"}, "roadmap_releases": {"release_id", "revision"},
 	"lease_stamps": {"record_kind", "record_id"}, "stale_write_resolutions": {"id"},
@@ -146,7 +147,7 @@ func selectExportChanges(project string, changes []database.SyncChange) (map[str
 		// Project-owned composite keys start with the project ID. Globally
 		// unique IDs do not; their journal row already established ownership.
 		switch table {
-		case "decision_records", "decision_links", "topic_revisions", "topic_aliases", "topic_links", "track_plan_revisions", "track_plan_items", "track_plan_item_dependencies", "track_plan_work_items", "reviewed_procedures", "work_items", "work_item_dispositions", "work_item_links", "work_item_tags", "work_narrative_claims", "work_narrative_anchors", "work_narrative_citations", "roadmap_nodes", "roadmap_review_routines", "roadmap_releases", "roadmap_release_entries", "lease_stamps", "stale_write_resolutions", "checkpoint_contexts", "checkpoint_branches", "resources", "coverage_cells", "fork_resolutions":
+		case "decision_records", "decision_links", "topic_revisions", "topic_aliases", "topic_links", "track_plan_revisions", "track_plan_items", "track_plan_item_dependencies", "track_plan_work_items", "reviewed_procedures", "work_items", "work_item_dispositions", "work_item_links", "work_item_tags", "work_narrative_claims", "work_narrative_anchors", "work_narrative_citations", "roadmap_nodes", "roadmap_task_bindings", "roadmap_review_routines", "roadmap_releases", "roadmap_release_entries", "lease_stamps", "stale_write_resolutions", "checkpoint_contexts", "checkpoint_branches", "resources", "coverage_cells", "fork_resolutions":
 			if key[0] != project {
 				return nil, false
 			}
@@ -324,7 +325,7 @@ func EncodeMemoryDelta(ctx context.Context, db *sql.DB, expected database.SyncCu
 // complete readers and are deliberately excluded from this selection.
 func loadSelectedOperationalSpecs(ctx context.Context, source *recordSelectionSource, project, root, lineage string, actors map[string]struct{}) ([]EnvelopeSpec, []Reference, error) {
 	var specs []EnvelopeSpec
-	for _, load := range []func(context.Context, queryer, string, string, string) ([]EnvelopeSpec, error){loadCheckpointSpecs, loadLedgerSpecs, loadTrackPlanSpecs, loadProcedureSpecs, loadReviewSpecs, loadReleaseSpecs, loadLeaseSpecs, loadResourceSpecs, loadPinSpecs, loadCoverageCellSpecs, loadForkResolutionSpecs} {
+	for _, load := range []func(context.Context, queryer, string, string, string) ([]EnvelopeSpec, error){loadCheckpointSpecs, loadTaskSpecs, loadLedgerSpecs, loadTrackPlanSpecs, loadProcedureSpecs, loadReviewSpecs, loadReleaseSpecs, loadLeaseSpecs, loadResourceSpecs, loadPinSpecs, loadCoverageCellSpecs, loadForkResolutionSpecs} {
 		values, e := load(ctx, source, project, root, lineage)
 		if e != nil {
 			return nil, nil, e

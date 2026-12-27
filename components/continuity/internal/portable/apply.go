@@ -59,6 +59,7 @@ type decodedOperationalBundle struct {
 	actions        map[string]portableCheckpointAction
 	transitions    map[string]portableCheckpointTransition
 	roadmap        portableRoadmapRecords
+	tasks          taskRecords
 	releases       map[string]release.Record
 	reviews        portableReviewRecords
 	trackPlans     portableTrackPlanRecords
@@ -169,6 +170,9 @@ func applyOperationalBundleWithin(ctx context.Context, tx *sql.Tx, projectID str
 		return result, err
 	}
 	if err := appendRoadmapGraph(ctx, tx, projectID, decoded.roadmap, appendKeys); err != nil {
+		return result, err
+	}
+	if err := decoded.tasks.appendWithin(ctx, tx, projectID, appendKeys); err != nil {
 		return result, err
 	}
 	if err := appendReviewRecords(ctx, tx, projectID, decoded.reviews, appendKeys); err != nil {
@@ -323,6 +327,12 @@ func decodeOperationalBundle(bundle Bundle) (decodedOperationalBundle, error) {
 		envelope := encoded.Envelope
 		if envelope.RecordType == "redaction_recovery" {
 			if _, err := decodeRedactionRecovery(encoded); err != nil {
+				return decoded, err
+			}
+			continue
+		}
+		if envelope.RecordType == "task_lineage_event" || envelope.RecordType == "roadmap_task_binding" {
+			if err := decoded.tasks.decode(envelope); err != nil {
 				return decoded, err
 			}
 			continue
@@ -650,6 +660,9 @@ func decodeWorkNarrative(envelope Envelope, payload workNarrativePayload) (workn
 }
 
 func validateApplyDependencies(ctx context.Context, tx *sql.Tx, projectID string, decoded decodedOperationalBundle, appendKeys map[string]struct{}) error {
+	if err := decoded.tasks.validate(ctx, tx, projectID, decoded, appendKeys); err != nil {
+		return err
+	}
 	if err := validateResourceDependencies(ctx, tx, projectID, decoded.resources, appendKeys); err != nil {
 		return err
 	}

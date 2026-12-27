@@ -13,7 +13,7 @@ import (
 )
 
 // Dependency rules have their own disposable version, independent of block indexing.
-const dependencyIndexVersion = 6
+const dependencyIndexVersion = 7
 
 type indexedDependencies struct {
 	Supported bool

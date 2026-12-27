@@ -67,6 +67,14 @@ func loadImportSelection(ctx context.Context, source queryer, project, root, lin
 		case "actor_invocation":
 			actors[e.RecordID] = struct{}{}
 			continue
+		case "task_lineage_event":
+			table = "task_lineage_events"
+		case "roadmap_task_binding":
+			var b taskBindingPayload
+			if strictDecode(e.Payload, &b) != nil || b.id() != e.RecordID {
+				return nil, false, nil
+			}
+			table, key = "roadmap_task_bindings", []any{b.NodeID, b.TaskID, e.RecordRevision}
 		case "roadmap_node":
 			table, key = "roadmap_nodes", []any{e.RecordID, e.RecordRevision}
 		case "roadmap_binding":
@@ -99,7 +107,7 @@ func loadImportSelection(ctx context.Context, source queryer, project, root, lin
 		// Families sharing one operational row are loaded once, then filtered
 		// back to the exact requested portable identities below.
 		rootKey := table + "\x00" + e.RecordID
-		if len(key) == 2 {
+		if len(key) > 1 {
 			rootKey = table + "\x00" + identity
 		}
 		if !seenRoots[rootKey] {

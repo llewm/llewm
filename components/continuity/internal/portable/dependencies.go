@@ -83,6 +83,14 @@ func ImportDependencies(e Envelope) ([]ImportDependency, bool) {
 			for _, v := range d.branches {
 				exact("checkpoint", v.CheckpointID, 0)
 			}
+		case "task_lineage_event":
+			v := d.tasks.events[0]
+			exact("checkpoint", v.CheckpointID, 0)
+			exact("task_lineage_event", v.OriginID, 0)
+			exact("task_lineage_event", v.ReplacementOriginID, 0)
+		case "roadmap_task_binding":
+			v := d.tasks.bindings[0]
+			exact("roadmap_node", v.NodeID, v.NodeRevision)
 		case "roadmap_binding":
 			v := d.roadmap.Bindings[e.RecordID]
 			exact("roadmap_node", v.NodeID, v.NodeRevision)

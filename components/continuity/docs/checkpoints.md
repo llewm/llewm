@@ -367,10 +367,11 @@ Historical taskless checkpoints remain readable. They do not create, rename, or 
 adds the checkpoint task column and task/session lookup indexes; migration 021
 adds strict checkpoint-to-checkpoint lineage and its indexes; migration 022 adds
 checkpoint request receipts and append-only task lifecycle events. Historical
-payloads remain unchanged and readable. Portable curated export does not yet carry
-task lifecycle events or restore managed-lineage state; imported checkpoint history
-therefore remains unmanaged until a separately designed portable record family is
-implemented and qualified.
+payloads remain unchanged and readable. Curated exports include explicit lifecycle
+events and roadmap task bindings. Import restores managed state only from recorded
+events. Checkpoints alone, including older exports without events, do not establish
+a managed task. See [portable task history](portable-memory-contract.md#task-history)
+for upgrade and conflict handling.
 
 Project selection is a separate process boundary. The root-level CLI flag
 `--project-root PATH` selects the containing Git project before configuration or

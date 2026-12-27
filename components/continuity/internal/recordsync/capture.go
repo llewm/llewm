@@ -18,7 +18,9 @@ func (a Archive) captureRoute(ctx context.Context) (string, error) {
 	if build.BuildDirty {
 		return "", fmt.Errorf("uncommitted build cannot reuse capture proofs")
 	}
-	body, _ := json.Marshal([]any{"capture-sqlite-v1", build.GitCommit, a.ProjectID, a.Lineage})
+	// v1 cursors can acknowledge task journal entries without ever exporting
+	// them. Force one full capture even for builds with no VCS revision.
+	body, _ := json.Marshal([]any{"capture-sqlite-v2", build.GitCommit, a.ProjectID, a.Lineage})
 	return syncwork.ScopedValidationKey(ctx, Hash(string(body))), nil
 }
 
