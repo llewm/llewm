@@ -102,8 +102,9 @@ type PlanProgress struct {
 }
 
 type TrackInventoryItem struct {
-	TaskTitle string        `json:"task_title,omitempty"`
-	Progress  *PlanProgress `json:"plan_progress,omitempty"`
+	LinkedContext []string      `json:"linked_context,omitempty"`
+	TaskTitle     string        `json:"task_title,omitempty"`
+	Progress      *PlanProgress `json:"plan_progress,omitempty"`
 
 	Node                  *NodeRef           `json:"node,omitempty"`
 	NodeRevision          int                `json:"node_revision,omitempty"`

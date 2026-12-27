@@ -121,3 +121,18 @@ work on completed tasks, with related decision IDs where available. Inspect
 the named revision before choosing work. A review entry grants no approval.
 If `reviews_omitted` is positive, increase the limit. The console shows a
 review count. See [editing and tracing](plan-agency.md#editing-and-tracing-a-change-of-direction).
+
+### Recovering the broader objective
+
+Bootstrap, plan item briefs and work inventory expose `linked_context`.
+The CLI and terminal track detail show the same record titles. Check these
+alongside the immediate next action. A plan's completion count covers only
+that plan. A research question does not authorize a design or migration.
+
+The read uses accepted, unsuperseded decisions with an explicit subject
+link to the task or roadmap node, and pending, accepted or deferred research
+on that task or node. Bootstrap follows current explicit task bindings.
+Each category shows the latest three titles with IDs and flags overflow.
+Use `llewm history show REF` for details. A tight bootstrap budget can
+defer context. Read the item's brief or `llewm work show ID` in that case.
+Unrecorded ideas and relationships cannot be recovered by this lookup.

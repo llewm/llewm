@@ -62,12 +62,12 @@ MODES = ("qualified", "location", "stable")
 class Index:
     """Single-project replay. Stable keys use the item's first qualified address."""
 
-    def __init__(self, mode):
+    def __init__(self, mode, start=START):
         if mode not in MODES:
             raise ValueError("unknown identity mode")
         self.mode = mode
         self.revisions = dict(A=1, B=1, C=1)
-        self.live = {name: target(name, self.revisions) for name in START}
+        self.live = {name: target(name, self.revisions) for name in start}
         self.roots = tuple(self.live.values())
         self.done = set()
         self.links = {}

@@ -380,6 +380,13 @@ func writeWorkItemLine(cmd *cobra.Command, item roadmap.TrackInventoryItem) {
 		fmt.Fprintf(cmd.OutOrStdout(), "\tplan=%s@%d [%s] %d/%d", p.ID, p.Revision, p.Status, p.Completed, p.Total)
 	}
 	fmt.Fprintln(cmd.OutOrStdout())
+	writeLinkedContext(cmd, item)
+}
+
+func writeLinkedContext(cmd *cobra.Command, item roadmap.TrackInventoryItem) {
+	for _, line := range item.LinkedContext {
+		fmt.Fprintln(cmd.OutOrStdout(), "  "+line)
+	}
 }
 
 func writeWorkItemDetail(cmd *cobra.Command, item roadmap.TrackInventoryItem) {
@@ -391,6 +398,7 @@ func writeWorkItemDetail(cmd *cobra.Command, item roadmap.TrackInventoryItem) {
 		fmt.Fprintln(cmd.OutOrStdout(), "Checkpoint: none recorded")
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "State: current=%t active=%t blocked=%t resumable=%t\nActions: %d unresolved\nWork items: %d pending, %d accepted\n", item.CurrentFocus, item.Active, item.Blocked, item.Resumable, item.UnresolvedActionCount, item.PendingWorkItems, item.AcceptedWorkItems)
+	writeLinkedContext(cmd, item)
 	if item.BindingState == "unbound_task" && item.LatestCheckpoint != nil && item.LatestCheckpoint.Status != "completed" {
 		fmt.Fprintln(cmd.OutOrStdout(), "Review: compare this checkpoint with the reviewed plan before adding a track or binding. Check each action against later evidence before superseding it.")
 		for _, action := range item.Actions {

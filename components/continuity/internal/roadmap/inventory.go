@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/llewm/llewm/components/continuity/internal/intentcontext"
 	"github.com/llewm/llewm/components/continuity/internal/trackplan"
 	"sort"
 	"strings"
@@ -387,6 +388,17 @@ func (service Service) TrackInventory(ctx context.Context, projectID string, opt
 		end = len(filtered)
 	}
 	result.Items = append(result.Items, filtered[start:end]...)
+	for i := range result.Items {
+		item := &result.Items[i]
+		node := ""
+		if item.Node != nil {
+			node = item.Node.ID
+		}
+		item.LinkedContext, err = intentcontext.Lines(ctx, service.DB, projectID, node, item.SelectedTaskID)
+		if err != nil {
+			return TrackInventory{}, err
+		}
+	}
 	result.Omitted = result.Total - len(result.Items)
 	result.Reviews = reviews[:min(len(reviews), options.Limit)]
 	result.ReviewsOmitted = len(reviews) - len(result.Reviews)

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/llewm/llewm/components/continuity/internal/intentcontext"
 	"regexp"
 	"sort"
 	"strings"
@@ -188,6 +189,7 @@ type GrantRef struct {
 
 // Brief is everything a session needs to start one plan item.
 type Brief struct {
+	LinkedContext  []string       `json:"linked_context,omitempty"`
 	ChildPlanID    string         `json:"child_plan_id,omitempty"`
 	ChildReady     []string       `json:"child_ready,omitempty"`
 	PlanID         string         `json:"plan_id"`
@@ -228,6 +230,10 @@ func Build(ctx context.Context, db *sql.DB, projectID, ref string) (Brief, error
 	item := byID[found.ItemID]
 	out := Brief{PlanID: plan.ID, PlanRevision: plan.Revision, RoadmapNodeID: plan.RoadmapNodeID, TaskID: plan.TaskID, ItemID: item.ID, Label: Label(item.Title), Title: item.Title, Status: item.Status, Detail: item.Detail,
 		DependsOn: []Dependency{}, Decisions: []DecisionRef{}, StartingPoints: []string{}, Docs: []string{}, Procedures: []ProcedureRef{}, OtherEvidence: []string{}}
+	out.LinkedContext, err = intentcontext.Lines(ctx, db, projectID, plan.RoadmapNodeID, plan.TaskID)
+	if err != nil {
+		return Brief{}, err
+	}
 	if item.ChildPlanID != "" {
 		out.ChildPlanID = item.ChildPlanID
 		ready, err := (trackplan.Service{DB: db}).ReadyForPlan(ctx, projectID, item.ChildPlanID)
@@ -304,6 +310,9 @@ func Markdown(b Brief) string {
 			}
 			fmt.Fprintf(&out, "- %s%s: %s\n", label, d.ItemID, d.Status)
 		}
+	}
+	if len(b.LinkedContext) > 0 {
+		out.WriteString("\n## Linked context\n\n- " + strings.Join(b.LinkedContext, "\n- ") + "\n")
 	}
 	if len(b.Decisions) > 0 {
 		out.WriteString("\n## Decisions\n\n")

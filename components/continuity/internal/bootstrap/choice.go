@@ -311,6 +311,8 @@ func ChoiceLine(choice Choice) string {
 			fmt.Fprintf(&out, " and %d more", choice.OthersOmitted)
 		}
 		out.WriteString("; select one with --task-id or task_id.")
+	} else if choice.OthersOmitted > 0 {
+		fmt.Fprintf(&out, " Other active tasks omitted: %d. See llewm work list --view active.", choice.OthersOmitted)
 	}
 	return out.String()
 }

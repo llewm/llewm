@@ -575,3 +575,16 @@ func TestBudgetRecoveryPreservesAttemptsAndActions(t *testing.T) {
 		t.Fatalf("missing actionable protected-kernel error: %v", err)
 	}
 }
+
+func TestExplicitSelectionPreservesLinkedContextUnderBudget(t *testing.T) {
+	choice := &Choice{Rule: RuleExplicit, Others: []OtherTask{{TaskID: strings.Repeat("a", 100)}, {TaskID: strings.Repeat("b", 100)}}, OthersOmitted: 2}
+	packet := Packet{Checkpoint: &checkpoint.Checkpoint{TaskID: "trial"}, Choice: choice, LinkedContext: []string{"Open question · work_item:identity · Durable units?"}}
+	body, err := json.MarshalIndent(packet, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fitted, err := (Compiler{MaxBytes: len(body) - 1}).fit(packet)
+	if err != nil || len(choice.Others) != 2 || fitted.Choice.OthersOmitted != 4 || !strings.Contains(Markdown(fitted), "Durable units?") || !strings.Contains(Markdown(fitted), "Other active tasks omitted: 4") {
+		t.Fatal(fitted, err)
+	}
+}

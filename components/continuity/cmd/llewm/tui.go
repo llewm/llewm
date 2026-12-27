@@ -805,6 +805,7 @@ func (v *terminalView) detail(ctx context.Context) error {
 			v.details = append(v.details, fmt.Sprintf("Saved: checkpoint %s (%s), %s", cp.CreatedAt.Local().Format("01-02 15:04"), ago(v.now().Sub(cp.CreatedAt)), cp.Status), "Next: "+cp.NextAction)
 		}
 		v.details = append(v.details, "Title: "+v.trackTitle(item), "Binding: "+item.BindingState, "Task: "+valueOrUnknown(item.SelectedTaskID), fmt.Sprintf("Unresolved actions: %d  Pending work items: %d", item.UnresolvedActionCount, item.PendingWorkItems))
+		v.details = append(v.details, item.LinkedContext...)
 		if p := item.Progress; p != nil {
 			v.details = append(v.details, fmt.Sprintf("Plan: %d of %d items completed (p to open) [%s rev %d, %s]", p.Completed, p.Total, p.ID, p.Revision, p.Status))
 		}
