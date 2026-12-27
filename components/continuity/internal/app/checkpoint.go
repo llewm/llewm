@@ -211,6 +211,7 @@ func (a *App) saveCheckpointWithReconciliation(ctx context.Context, candidate ch
 		return checkpoint.CreateResult{}, err
 	}
 	if replayed != nil {
+		replayed.ScopeNotice = a.Bootstrap.ScopeNotice(ctx, replayed.Checkpoint)
 		return *replayed, nil
 	}
 	readiness, err := a.Bootstrap.PreflightWithReconciliation(ctx, a.ProjectID, a.Root, a.Config.Project.Name, candidate, reconciliation)
@@ -221,6 +222,9 @@ func (a *App) saveCheckpointWithReconciliation(ctx context.Context, candidate ch
 		return checkpoint.CreateResult{}, fmt.Errorf("checkpoint %s", readiness.BudgetError)
 	}
 	created, err := a.createBoundCheckpoint(ctx, candidate, reconciliation)
+	if err == nil {
+		created.ScopeNotice = readiness.ScopeNotice
+	}
 	if err == nil && coordinateSession && candidate.SessionID != "" && (candidate.Fence.Claim.Token == 0 || candidate.RestartResume != nil) {
 		releaseReason := ""
 		if candidate.Status == "completed" {

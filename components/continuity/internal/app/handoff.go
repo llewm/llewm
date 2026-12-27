@@ -13,6 +13,7 @@ import (
 // CheckpointReceipt distinguishes persistence, explicit recovery and automatic
 // startup. Post-save diagnostics must never turn a committed write into an error.
 type CheckpointReceipt struct {
+	ScopeNotice      string `json:"scope_notice,omitempty"`
 	CheckpointSaved  bool   `json:"checkpoint_saved"`
 	ReadbackVerified bool   `json:"readback_verified"`
 	ReadbackNotice   string `json:"readback_notice,omitempty"`
@@ -21,8 +22,9 @@ type CheckpointReceipt struct {
 	WorkNotice       string `json:"work_notice,omitempty"`
 }
 
-func (a *App) CheckpointReceipt(ctx context.Context, saved checkpoint.Checkpoint, verify bool) CheckpointReceipt {
-	out := CheckpointReceipt{CheckpointSaved: true}
+func (a *App) CheckpointReceipt(ctx context.Context, created checkpoint.CreateResult, verify bool) CheckpointReceipt {
+	saved := created.Checkpoint
+	out := CheckpointReceipt{CheckpointSaved: true, ScopeNotice: created.ScopeNotice}
 	if verify || saved.RestartResume != nil {
 		packet, err := a.Bootstrap.BuildSelected(ctx, a.ProjectID, a.Root, a.Config.Project.Name, checkpoint.Selection{TaskID: saved.TaskID})
 		recovered := packet.Checkpoint

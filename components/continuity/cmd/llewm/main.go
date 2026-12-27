@@ -1868,6 +1868,9 @@ func checkpointCommand() *cobra.Command {
 					fmt.Fprintf(cmd.OutOrStdout(), "Ready: %t\nBudget: %d bytes\nJSON: %d bytes\nMarkdown: %d bytes\nOversize by: %d bytes\n", result.Ready, result.MaxBytes, result.JSONBytes, result.MarkdownBytes, result.OversizeByBytes)
 					fmt.Fprintf(cmd.OutOrStdout(), "Markdown sections: base=%d global_guidance=%d project_guidance=%d checkpoint_kernel=%d checkpoint_detail=%d unresolved_actions=%d\n", result.BaseBytes, result.GlobalGuidanceBytes, result.ProjectGuidanceBytes, result.CheckpointKernelBytes, result.CheckpointDetailBytes, result.UnresolvedActionBytes)
 					fmt.Fprintf(cmd.OutOrStdout(), "Actions: current=%d projected=%d reconciled=%d explicitly_carried=%d creates_next=%t\n", result.CurrentUnresolvedActionCount, result.ProjectedUnresolvedActionCount, result.ReconciledActionCount, result.ExplicitlyCarriedActionCount, result.CreatesNextAction)
+					if result.ScopeNotice != "" {
+						fmt.Fprintln(cmd.OutOrStdout(), result.ScopeNotice)
+					}
 					_, err = fmt.Fprintln(cmd.OutOrStdout(), result.Disclaimer)
 					return err
 				}
@@ -1875,7 +1878,7 @@ func checkpointCommand() *cobra.Command {
 				if err == nil {
 					var receipt app.CheckpointReceipt
 					if format == "json" || resumeAfterRestart {
-						receipt = application.CheckpointReceipt(cmd.Context(), created.Checkpoint, false)
+						receipt = application.CheckpointReceipt(cmd.Context(), created, false)
 					}
 					if format == "json" {
 						return writeJSON(cmd.OutOrStdout(), struct {

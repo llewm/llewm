@@ -509,6 +509,11 @@ small deterministic advisory comparing substantial discovery activity with
 task-linked durable output. It is omitted for light activity, never contains tool
 results, and never blocks the checkpoint.
 
+MCP API 147 adds an optional [task scope notice](checkpoints.md#task-scope-at-checkpoint-time)
+to `continuity_checkpoint`. Check `preflight.scope_notice` in a dry run or
+`scope_notice` on the save receipt. Remaining phases can require attention
+even when action reconciliation is complete. No new arguments are required.
+
 ## Compact task briefs and passive auditing
 
 At MCP API 116, `continuity_brief` also accepts `ref: "task:ID"` (CLI

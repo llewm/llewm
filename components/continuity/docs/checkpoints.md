@@ -234,6 +234,35 @@ Both routes enforce persistence bounds, completed-task reconciliation, and the
 compiled bootstrap budget on every save; preflight remains useful for section-level
 diagnostics before retrying an oversized candidate.
 
+## Task scope at checkpoint time
+
+MCP API 147 and the matching CLI add an optional `scope_notice` to
+checkpoint preflight and JSON save receipts. The MCP dry run returns it
+inside `preflight`. CLI text dry runs print the notice. Plain text saves
+keep their existing output. There are no new required inputs.
+
+Review the notice before marking a task completed. For example, reconciling
+the last trial action can leave a blocked presentation phase. Keep the task
+in progress with the remaining phase as the next action, or explain the
+narrower closeout and preserve a discoverable follow-up. A successful
+budget check (`ready`) says nothing about completion of plan scope.
+
+The notice uses the effective revision of plans naming this task and follows
+child links, including reopened work under completed ancestors. It shows up
+to five open entries and flags further omissions. An open plan with no
+open items can still need plan-level closeout. A pending proposal does
+not displace the operative revision. Superseded plans and explicitly retired
+task bindings do not assign work. Shared nodes and `plan:ID@REV` citations
+from the candidate or its immediate predecessor can suggest context only.
+Confirm whether unbound work is standalone or belongs to an existing plan.
+
+Scope inspection is advisory and read-only. It neither changes a reviewed
+plan nor rejects a valid checkpoint. Existing action, budget, lease and
+lineage checks still apply. The notice is outside the fitted startup packet
+and stored checkpoint. A retry may report newer scope information without
+repeating the write. If the plan read fails, the notice reports that scope
+is unavailable. Missing or stale relationships can still hide work.
+
 ## Research-capture advisory
 
 MCP API 108 adds `research_capture` to checkpoint dry-run and save receipts when the

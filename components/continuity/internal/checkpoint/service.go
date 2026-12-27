@@ -79,7 +79,8 @@ type Action struct {
 }
 
 type CreateResult struct {
-	Checkpoint Checkpoint `json:"checkpoint"`
+	ScopeNotice string     `json:"scope_notice,omitempty"`
+	Checkpoint  Checkpoint `json:"checkpoint"`
 	// Lease says which lease the checkpoint was written under; nil when it has
 	// no task to lease.
 	Lease          *lease.Stamp `json:"lease,omitempty"`

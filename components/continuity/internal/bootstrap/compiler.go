@@ -13,6 +13,7 @@ import (
 	"github.com/llewm/llewm/components/continuity/internal/checkpoint"
 	"github.com/llewm/llewm/components/continuity/internal/instructions"
 	"github.com/llewm/llewm/components/continuity/internal/pin"
+	"github.com/llewm/llewm/components/continuity/internal/trackplan"
 )
 
 type Packet struct {
@@ -114,6 +115,7 @@ type RecoveryFallback struct {
 }
 
 type Readiness struct {
+	ScopeNotice                          string              `json:"scope_notice,omitempty"`
 	BudgetError                          string              `json:"budget_error,omitempty"`
 	GuidanceSources                      []GuidanceSection   `json:"guidance_sources,omitempty"`
 	DeferredRules                        []GuidanceSection   `json:"deferred_rules,omitempty"`
@@ -250,6 +252,18 @@ func (c Compiler) Preflight(ctx context.Context, projectID, root, name string, c
 	return c.PreflightWithReconciliation(ctx, projectID, root, name, candidate, checkpoint.ActionReconciliation{})
 }
 
+// ScopeNotice is advisory receipt metadata, outside the fitted startup packet.
+func (c Compiler) ScopeNotice(ctx context.Context, cp checkpoint.Checkpoint) string {
+	refs := cp.EvidenceRefs
+	if cp.PredecessorCheckpointID != "" {
+		prior, err := c.Checkpoints.LatestSelected(ctx, cp.ProjectID, checkpoint.Selection{CheckpointID: cp.PredecessorCheckpointID})
+		if err == nil && prior != nil && prior.TaskID == cp.TaskID {
+			refs = append(append([]string{}, prior.EvidenceRefs...), refs...)
+		}
+	}
+	return (trackplan.Service{DB: c.Checkpoints.DB}).CheckpointScope(ctx, cp.ProjectID, cp.TaskID, refs)
+}
+
 // PreflightWithReconciliation compiles the checkpoint and the exact projected
 // predecessor-action state after the requested atomic dispositions.
 func (c Compiler) PreflightWithReconciliation(ctx context.Context, projectID, root, name string, candidate checkpoint.Checkpoint, reconciliation checkpoint.ActionReconciliation) (Readiness, error) {
@@ -365,6 +379,7 @@ func (c Compiler) PreflightWithReconciliation(ctx context.Context, projectID, ro
 		markdownBytes = max(markdownBytes, len(Markdown(automatic)))
 	}
 	result := Readiness{
+		ScopeNotice:     c.ScopeNotice(ctx, prepared),
 		GuidanceSources: guidanceSections(global, rules), DeferredRules: deferredRules, DeferredCheckpointFields: deferredFields,
 		SchemaVersion: 1, MaxBytes: c.MaxBytes, JSONBytes: jsonBytes, MarkdownBytes: markdownBytes,
 		UnresolvedActionCount: len(unresolved), CurrentUnresolvedActionCount: len(projection.Current),

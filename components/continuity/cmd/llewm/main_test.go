@@ -1629,7 +1629,7 @@ func TestMCPStdio(t *testing.T) {
 		t.Fatalf("terminal checkpoint preflight: %v %#v", err, preflightResult)
 	}
 	preflightBody, _ := json.Marshal(preflightResult.StructuredContent)
-	if !strings.Contains(string(preflightBody), `"projected_unresolved_action_count":0`) || !strings.Contains(string(preflightBody), `"creates_next_action":false`) {
+	if !strings.Contains(string(preflightBody), `"scope_notice":`) || !strings.Contains(string(preflightBody), `"projected_unresolved_action_count":0`) || !strings.Contains(string(preflightBody), `"creates_next_action":false`) {
 		t.Fatalf("terminal preflight did not project a clean lifecycle: %s", preflightBody)
 	}
 	terminalResult, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "continuity_checkpoint", Arguments: terminalArgs})
@@ -1637,7 +1637,7 @@ func TestMCPStdio(t *testing.T) {
 		t.Fatalf("terminal checkpoint save: %v %#v", err, terminalResult)
 	}
 	terminalBody, _ := json.Marshal(terminalResult.StructuredContent)
-	if !strings.Contains(string(terminalBody), `"checkpoint_saved":true`) || !strings.Contains(string(terminalBody), `"handoff_ready":false`) || !strings.Contains(string(terminalBody), `"readback_verified":true`) || !strings.Contains(string(terminalBody), `"action_created":false`) || !strings.Contains(string(terminalBody), `"status":"completed"`) {
+	if !strings.Contains(string(terminalBody), `"scope_notice":`) || !strings.Contains(string(terminalBody), `"checkpoint_saved":true`) || !strings.Contains(string(terminalBody), `"handoff_ready":false`) || !strings.Contains(string(terminalBody), `"readback_verified":true`) || !strings.Contains(string(terminalBody), `"action_created":false`) || !strings.Contains(string(terminalBody), `"status":"completed"`) {
 		t.Fatalf("terminal checkpoint did not reconcile atomically: %s", terminalBody)
 	}
 	actionsResult, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "continuity_checkpoint_actions", Arguments: map[string]any{"task_id": "mcp-smoke"}})
@@ -1771,7 +1771,7 @@ func TestCheckpointPreflightCLIIsReadOnly(t *testing.T) {
 	testProject(t)
 	runCLI(t, "", "init")
 	got := runCLI(t, "", "checkpoint", "create", "--task-id", "cli-task-9", "--dry-run", "--task", "Prospective task", "--summary", "Check the packet", "--next", "Save only when ready", "--output", "json")
-	for _, want := range []string{`"ready": true`, `"json_bytes":`, `"markdown_bytes":`, `"checkpoint_kernel_bytes":`, `"checkpoint_detail_bytes":`, `"authority": "prospective_caller_asserted"`} {
+	for _, want := range []string{`"scope_notice":`, `"ready": true`, `"json_bytes":`, `"markdown_bytes":`, `"checkpoint_kernel_bytes":`, `"checkpoint_detail_bytes":`, `"authority": "prospective_caller_asserted"`} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("preflight missing %q: %s", want, got)
 		}

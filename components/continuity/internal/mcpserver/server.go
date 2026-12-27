@@ -940,7 +940,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			unlinked := unlinkedRecords(ctx, application.DB, application.ProjectID, value.TaskID, ledger.written(), value.EvidenceRefs)
 			ledger.saved(value.TaskID)
 			out := CheckpointOutput{ID: created.Checkpoint.ID, Lease: created.Lease, SessionLease: created.SessionLease, CarriedForward: created.CarriedForward, Reconciled: created.Reconciled, ActionCreated: created.ActionCreated, UnnarratedCommits: application.UnnarratedCommits(ctx), ResearchCapture: application.ResearchCapture(ctx, value), UnlinkedRecords: unlinked}
-			out.CheckpointReceipt = application.CheckpointReceipt(ctx, created.Checkpoint, input.VerifyReadback)
+			out.CheckpointReceipt = application.CheckpointReceipt(ctx, created, input.VerifyReadback)
 			return nil, out, nil
 		})
 	addTool(server, &mcp.Tool{Name: "continuity_checkpoint_actions", Description: "List task's unresolved actions; select task_id or all when ambiguous."},
