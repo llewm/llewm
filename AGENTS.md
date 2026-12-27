@@ -68,6 +68,15 @@ and hosts from resources. Use `docs/vision.md` and `docs/architecture.md` for
 project-wide scope decisions. Continuity-specific product
 context is in `components/continuity/docs/product-context.md`.
 
+When asked what's next, compare `llewm work list --view next` with active tracks,
+`llewm pin` and relevant recent decisions. Check the affected plan for unfinished
+work even if its latest task is complete. Surface gaps and pending proposals.
+
+When direction changes, link the user's decision or clarification to the affected
+work. Record what moved, what remains and why. Update plan progress with evidence
+and keep unapproved scope separate. Before handoff, verify that a fresh bootstrap
+and the relevant work view or item brief recover the intent and next step.
+
 For job assignment or pickup across agents or platforms, start with
 [the assignment and pickup guide](docs/parallel-tracks.md).
 
