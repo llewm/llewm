@@ -17,8 +17,7 @@ const (
 	RuleLocal    = "local_session"
 	RuleBranch   = "branch"
 	RuleNewest   = "newest"
-	// RuleAmbiguous chooses nothing: several tasks are in progress and no
-	// explicit selection, presence, or this session's own checkpoint picks one.
+	// RuleAmbiguous requires selection when routing evidence conflicts.
 	RuleAmbiguous = "ambiguous"
 )
 
@@ -55,6 +54,7 @@ type ChooseContext struct {
 	// SessionTask is the task this session last checkpointed, if any.
 	SessionTask          string
 	LocalTask            string
+	LastLocal            checkpoint.TaskTip // Latest observed same-client checkpoint, even during contention.
 	RestartInstance      string
 	LocalRestartInstance string
 	RestartClient        string
@@ -111,13 +111,17 @@ func Choose(tips []checkpoint.TaskTip, present []string, current []checkpoint.Co
 			}
 		}
 	}
-	if len(restart) == 1 {
-		return Choice{Selection: checkpoint.Selection{TaskID: restart[0].TaskID}, Rule: RuleRestart, Detail: "task:" + restart[0].TaskID + " has a restart handoff for this client and instance"}
-	}
 	if len(restart) > 1 {
 		choice := Choice{Rule: RuleAmbiguous, Detail: fmt.Sprintf("%d tasks have restart handoffs for this client and instance", len(restart))}
 		choice.Others, choice.OthersOmitted = OtherActive(restart, "", nil)
 		return choice
+	}
+	local := context.LastLocal
+	older := func(t checkpoint.TaskTip) bool {
+		return local.TaskID != "" && (t.CreatedAt.Before(local.CreatedAt) || (t.CreatedAt.Equal(local.CreatedAt) && t.CheckpointID < local.CheckpointID))
+	}
+	if len(restart) == 1 && !older(restart[0]) && context.Now.Sub(restart[0].CreatedAt) <= ContentionWindow {
+		return Choice{Selection: checkpoint.Selection{TaskID: restart[0].TaskID}, Rule: RuleRestart, Detail: "task:" + restart[0].TaskID + " has a restart handoff for this client and instance"}
 	}
 	if tip, ok := tipByTask[context.LocalTask]; ok && context.LocalTask != "" && tip.Status == "in_progress" && unfinished(tip) && context.Now.Sub(tip.CreatedAt) <= ContentionWindow {
 		for _, branch := range current {
@@ -125,6 +129,16 @@ func Choose(tips []checkpoint.TaskTip, present []string, current []checkpoint.Co
 				return Choice{Selection: checkpoint.Selection{TaskID: tip.TaskID}, Rule: RuleLocal, Detail: "task:" + tip.TaskID + " was most recently checkpointed by this client on this device"}
 			}
 		}
+	}
+	if len(restart) == 1 {
+		tip := restart[0]
+		detail := fmt.Sprintf("restart handoff for task:%s is %s old", tip.TaskID, context.Now.Sub(tip.CreatedAt).Round(time.Minute))
+		if older(tip) {
+			detail += fmt.Sprintf(", followed by local task:%s (%s at %s)", local.TaskID, local.Status, local.CreatedAt.UTC().Format(time.RFC3339))
+		}
+		choice := Choice{Rule: RuleAmbiguous, Detail: detail}
+		choice.Others, choice.OthersOmitted = OtherActive(tips, "", context.Closed)
+		return choice
 	}
 	contending := func(match func(checkpoint.TaskTip) bool) []checkpoint.TaskTip {
 		var found []checkpoint.TaskTip
@@ -149,6 +163,15 @@ func Choose(tips []checkpoint.TaskTip, present []string, current []checkpoint.Co
 			}
 		}
 		return checkpoint.CodeBranch{}, false
+	}
+	// Branch and project fallback must not silently undo a local closeout.
+	fallback := func(tip checkpoint.TaskTip, rule, detail string) Choice {
+		if local.Status == "completed" && older(tip) {
+			choice := Choice{Rule: RuleAmbiguous, Detail: fmt.Sprintf("task:%s completed locally at %s, after task:%s (%s old)", local.TaskID, local.CreatedAt.UTC().Format(time.RFC3339), tip.TaskID, context.Now.Sub(tip.CreatedAt).Round(time.Minute))}
+			choice.Others, choice.OthersOmitted = OtherActive(tips, "", context.Closed)
+			return choice
+		}
+		return Choice{Selection: checkpoint.Selection{TaskID: tip.TaskID}, Rule: rule, Detail: detail}
 	}
 	// Prefer a task without another session's recent observation when one exists.
 	// If all unfinished tasks have observations, keep the normal selection rules:
@@ -189,7 +212,7 @@ func Choose(tips []checkpoint.TaskTip, present []string, current []checkpoint.Co
 		if rivals := contending(func(t checkpoint.TaskTip) bool { _, on := onCurrent(t); return on }); len(rivals) > 1 {
 			return ambiguous(rivals, "on the current branch "+branchLabel(branch))
 		}
-		return Choice{Selection: checkpoint.Selection{TaskID: tip.TaskID}, Rule: RuleBranch, Detail: "its latest checkpoint was on the current branch " + branchLabel(branch)}
+		return fallback(tip, RuleBranch, "its latest checkpoint was on the current branch "+branchLabel(branch))
 	}
 	if rivals := contending(func(checkpoint.TaskTip) bool { return true }); len(rivals) > 1 {
 		return ambiguous(rivals, "in this project")
@@ -200,7 +223,7 @@ func Choose(tips []checkpoint.TaskTip, present []string, current []checkpoint.Co
 	}
 	for _, tip := range tips {
 		if unfinished(tip) {
-			return Choice{Selection: checkpoint.Selection{TaskID: tip.TaskID}, Rule: RuleNewest, Detail: detail + "; newest unfinished task"}
+			return fallback(tip, RuleNewest, detail+"; newest unfinished task")
 		}
 	}
 	return Choice{Rule: RuleNewest, Detail: detail}

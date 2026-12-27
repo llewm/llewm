@@ -115,3 +115,47 @@ func TestRestartHandoffPersistsAndClearsAtNextTip(t *testing.T) {
 		t.Fatalf("marker not cleared: %+v", got)
 	}
 }
+
+func TestLocalCompletionDisplacesHandoffAcrossSessions(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Initialize(ctx, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	id, err := (activity.Store{DB: db}).EnsureProject(ctx, "/project", "project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, session := range []string{"first", "second", "fresh", "again"} {
+		if _, err := db.ExecContext(ctx, `INSERT INTO sessions(id,project_id,client,started_at,status) VALUES (?,?,'codex','2026-01-01T00:00:00Z','active')`, session, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := &App{DB: db, ProjectID: id}
+	service := checkpoint.Service{DB: db}
+	old := checkpoint.Checkpoint{ProjectID: id, TaskID: "restart", SessionID: "first", Task: "Restart", NextAction: "Verify"}
+	if err := a.MarkRestartResume(ctx, &old); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := service.Create(ctx, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Create(ctx, checkpoint.Checkpoint{ProjectID: id, TaskID: "latest", SessionID: "second", Task: "Latest", Status: "completed", NextAction: "None"}); err != nil {
+		t.Fatal(err)
+	}
+	if a.freshHandoff(ctx, saved) {
+		t.Fatal("superseded restart reported ready")
+	}
+	for _, session := range []string{"second", "fresh", "again"} {
+		got := chooseTask(ctx, db, project.Repositories{}, id, session, checkpoint.Selection{}, time.Now().UTC())
+		if got == nil || got.Rule != bootstrap.RuleAmbiguous || got.Selection.TaskID != "" {
+			t.Fatalf("%s: %+v", session, got)
+		}
+	}
+	got := chooseTask(ctx, db, project.Repositories{}, id, "fresh", checkpoint.Selection{TaskID: "restart"}, time.Now().UTC())
+	if got == nil || got.Rule != bootstrap.RuleExplicit || got.Selection.TaskID != "restart" {
+		t.Fatalf("explicit recovery: %+v", got)
+	}
+}

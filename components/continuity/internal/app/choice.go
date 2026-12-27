@@ -95,11 +95,16 @@ func chooseTask(ctx context.Context, db *sql.DB, repositories project.Repositori
 				presentByOthers[value.TaskID] = value.Client + " (session " + value.SessionID + ")"
 			}
 		}
+		local := lastLocalCheckpoint(ctx, db, projectID, client)
 		localTask := ""
-		if client != "" && !otherSession {
-			localTask = lastLocalClientTask(ctx, db, projectID, client, sessionID, now.Add(-bootstrap.ContentionWindow))
+		if !otherSession && now.Sub(local.CreatedAt) <= bootstrap.ContentionWindow {
+			localTask = local.TaskID
 		}
-		choice = bootstrap.Choose(tips, present, current, bootstrap.ChooseContext{SessionTask: sessionTask, LocalTask: localTask, RestartInstance: instance, LocalRestartInstance: localRestartScope(projectID), RestartClient: client, Now: now, Closed: closed, PresentByOthers: func(taskID string) string { return presentByOthers[taskID] }})
+		choice = bootstrap.Choose(tips, present, current, bootstrap.ChooseContext{
+			SessionTask: sessionTask, LocalTask: localTask, LastLocal: local,
+			RestartInstance: instance, LocalRestartInstance: localRestartScope(projectID), RestartClient: client,
+			Now: now, Closed: closed, PresentByOthers: func(taskID string) string { return presentByOthers[taskID] },
+		})
 		if choice.Rule == bootstrap.RuleAmbiguous {
 			return &choice
 		}
@@ -120,15 +125,23 @@ func chooseTask(ctx context.Context, db *sql.DB, repositories project.Repositori
 	return &choice
 }
 
-// lastLocalClientTask uses locally observed sessions, not a portable checkpoint
-// timestamp alone, as evidence of which task this client last worked on.
-func lastLocalClientTask(ctx context.Context, db *sql.DB, projectID, client, currentSession string, since time.Time) string {
-	var task string
-	err := db.QueryRowContext(ctx, `SELECT c.task_id FROM checkpoints c JOIN sessions s ON s.project_id=c.project_id AND s.id=c.session_id WHERE c.project_id=? AND s.client=? AND c.session_id<>? AND c.created_at>=? AND c.task_id IS NOT NULL AND c.task_id<>'' ORDER BY c.created_at DESC,c.id DESC LIMIT 1`, projectID, client, currentSession, since.UTC().Format(time.RFC3339Nano)).Scan(&task)
-	if err != nil {
-		return ""
+// Include this session and completed work. An older marker must not regain
+// priority just because the intervening checkpoint has aged out of contention.
+func lastLocalCheckpoint(ctx context.Context, db *sql.DB, projectID, client string) checkpoint.TaskTip {
+	var tip checkpoint.TaskTip
+	if client == "" {
+		return tip
 	}
-	return task
+	var created string
+	err := db.QueryRowContext(ctx, `SELECT c.task_id,c.id,c.status,c.created_at
+ FROM checkpoints c JOIN sessions s ON s.project_id=c.project_id AND s.id=c.session_id
+ WHERE c.project_id=? AND s.client=? AND c.task_id<>''
+ ORDER BY c.created_at DESC,c.id DESC LIMIT 1`, projectID, client).Scan(&tip.TaskID, &tip.CheckpointID, &tip.Status, &created)
+	if err != nil {
+		return checkpoint.TaskTip{}
+	}
+	tip.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+	return tip
 }
 
 // restartScope requires a locally observed session and the local instance.

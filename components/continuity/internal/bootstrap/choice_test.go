@@ -201,3 +201,34 @@ func TestChooseDoesNotResumeTerminalAffinityOrCompletedFallback(t *testing.T) {
 		t.Fatalf("terminal task was selected as fallback: %#v", none)
 	}
 }
+
+func TestLocalCloseoutAndDelayedRestart(t *testing.T) {
+	now := time.Now().UTC()
+	main := []checkpoint.CodeBranch{{Branch: "main"}}
+	marker := &checkpoint.RestartResume{InstanceID: "local", Client: "codex"}
+	local := checkpoint.TaskTip{TaskID: "latest", CheckpointID: "2", Status: "completed", CreatedAt: now, Branches: main}
+	old := checkpoint.TaskTip{TaskID: "older", CheckpointID: "1", Status: "blocked", CreatedAt: now.Add(-time.Hour), Branches: main}
+	ctx := ChooseContext{Now: now, LastLocal: local, LocalTask: local.TaskID, RestartInstance: "local", RestartClient: "codex"}
+	for _, branches := range [][]checkpoint.CodeBranch{nil, main} {
+		got := Choose([]checkpoint.TaskTip{local, old}, nil, branches, ctx)
+		if got.Rule != RuleAmbiguous || got.Selection.TaskID != "" || !strings.Contains(got.Detail, "latest completed") || len(got.Others) != 1 {
+			t.Fatalf("closeout: %+v", got)
+		}
+	}
+	old.Status, old.RestartResume = "in_progress", marker
+	local.Status = "in_progress"
+	ctx.LastLocal = local
+	if got := Choose([]checkpoint.TaskTip{local, old}, nil, main, ctx); got.Rule != RuleLocal || got.Selection.TaskID != "latest" {
+		t.Fatalf("intervening work: %+v", got)
+	}
+	ctx.LastLocal = old
+	ctx.LocalTask = old.TaskID
+	ctx.Now = now.Add(ContentionWindow)
+	if got := Choose([]checkpoint.TaskTip{old}, nil, main, ctx); got.Rule != RuleAmbiguous || !strings.Contains(got.Detail, "25h") {
+		t.Fatalf("delayed restart: %+v", got)
+	}
+	ctx.SessionTask = old.TaskID
+	if got := Choose([]checkpoint.TaskTip{old}, nil, main, ctx); got.Rule != RuleSession {
+		t.Fatalf("session affinity: %+v", got)
+	}
+}

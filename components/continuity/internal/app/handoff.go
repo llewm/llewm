@@ -63,7 +63,7 @@ func (a *App) freshHandoff(ctx context.Context, saved checkpoint.Checkpoint) boo
 		return false
 	}
 	var failed bool
-	choice := bootstrap.Choose(tips, nil, nil, bootstrap.ChooseContext{RestartInstance: instance, LocalRestartInstance: localRestartScope(a.ProjectID), RestartClient: client, Now: time.Now().UTC(), Closed: func(task string) bool {
+	choice := bootstrap.Choose(tips, nil, nil, bootstrap.ChooseContext{LastLocal: lastLocalCheckpoint(ctx, a.DB, a.ProjectID, client), RestartInstance: instance, LocalRestartInstance: localRestartScope(a.ProjectID), RestartClient: client, Now: time.Now().UTC(), Closed: func(task string) bool {
 		closed, err := taskUnavailableForImplicitSelection(ctx, a.DB, a.ProjectID, task)
 		if err != nil {
 			failed = true

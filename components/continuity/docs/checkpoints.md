@@ -321,7 +321,12 @@ checkpoint and use `llewm bootstrap --task-id TASK_ID` after restart to recover 
 An in-progress restart handoff may explicitly set `resume_after_restart` in MCP
 or `--resume-after-restart` in the CLI, with an observed client session. The
 checkpoint records the local instance and client; a fresh session of that client
-on that instance selects the task when exactly one current task tip matches.
+on that instance selects the task when exactly one current task tip matches,
+it is at most 24 hours old and no newer checkpoint from that local client
+intervenes. A newer eligible in-progress task on the current branch can take
+precedence. Otherwise a stale marker prompts for selection. After local
+completion, branch and project fallback also prompt before selecting older
+work. Use `llewm bootstrap --task-id TASK_ID` for intentional delayed recovery.
 The marker is device-local and is omitted from portable checkpoint export; a
 checkpoint imported on another device cannot claim the originating handoff.
 Explicit selection, current-session presence and session affinity take precedence.
