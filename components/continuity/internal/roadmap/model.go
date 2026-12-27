@@ -93,6 +93,7 @@ type SavedTip struct {
 }
 
 type PlanProgress struct {
+	taskID    string // Direct binding for review attribution only.
 	ID        string `json:"id"`
 	Revision  int    `json:"revision"`
 	Status    string `json:"status"`
@@ -135,8 +136,20 @@ type TrackInventoryOptions struct {
 	RefLimit      int    `json:"ref_limit,omitempty"`
 }
 
+// PlanReview is context for review, never an instruction to start work.
+type PlanReview struct {
+	NodeID        string       `json:"node_id"`
+	TaskID        string       `json:"task_id,omitempty"`
+	Plan          PlanProgress `json:"plan"`
+	Reason        string       `json:"reason"`
+	DecisionIDs   []string     `json:"decision_ids,omitempty"`
+	MoreDecisions bool         `json:"more_decisions,omitempty"`
+}
+
 type TrackInventory struct {
-	LatestSaved *SavedTip `json:"latest_saved,omitempty"`
+	Reviews        []PlanReview `json:"reviews,omitempty"`
+	ReviewsOmitted int          `json:"reviews_omitted,omitempty"`
+	LatestSaved    *SavedTip    `json:"latest_saved,omitempty"`
 	// Project-wide, before filters and pagination. Keep one evidence link.
 	OpenUnbound       int                  `json:"open_unbound,omitempty"`
 	UnboundExample    string               `json:"unbound_example,omitempty"`

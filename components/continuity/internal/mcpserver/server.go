@@ -59,9 +59,9 @@ func optionalRFC3339(value string) (*time.Time, error) {
 // BootstrapInput selects a checkpoint, task, or session, plus the caller's own
 // current session, which lets an empty selection prefer its live task presence.
 type BootstrapInput struct {
-	CheckpointID     string `json:"checkpoint_id,omitempty" jsonschema:"checkpoint selector"`
+	CheckpointID     string `json:"checkpoint_id,omitempty"`
 	TaskID           string `json:"task_id,omitempty"`
-	SessionID        string `json:"session_id,omitempty" jsonschema:"session selector"`
+	SessionID        string `json:"session_id,omitempty"`
 	CurrentSessionID string `json:"current_session_id,omitempty" jsonschema:"prefer live session task"`
 	Full             bool   `json:"full,omitempty"`
 }
@@ -74,7 +74,7 @@ type BootstrapOutput struct {
 
 type CheckpointInput struct {
 	VerifyReadback          bool                      `json:"verify_readback,omitempty" jsonschema:"Check task bootstrap ID"`
-	SessionID               string                    `json:"session_id,omitempty" jsonschema:"real session ID"`
+	SessionID               string                    `json:"session_id,omitempty"`
 	ResumeAfterRestart      bool                      `json:"resume_after_restart,omitempty" jsonschema:"Require handoff_ready before switching sessions"`
 	TaskID                  string                    `json:"task_id"`
 	PredecessorCheckpointID string                    `json:"predecessor_checkpoint_id,omitempty"`
@@ -185,7 +185,7 @@ type PinInput struct {
 	Unpin     bool   `json:"unpin,omitempty"`
 	Creator   string `json:"creator,omitempty"`
 	Authority string `json:"authority,omitempty"`
-	Task      string `json:"task,omitempty" jsonschema:"task bootstrap pins"`
+	Task      string `json:"task,omitempty"`
 }
 
 // LeaseInput acquires, renews, or releases one local lease.
@@ -205,7 +205,7 @@ type LeaseResult = lease.Result
 // BriefInput names one plan item, or nothing for the items the current next
 // action names.
 type BriefInput struct {
-	Ref string `json:"ref,omitempty" jsonschema:"task:ID or PLAN/ITEM; omit for next action"`
+	Ref string `json:"ref,omitempty"`
 }
 
 // BriefResult holds one brief with its Markdown, or the named items' lines.
@@ -240,7 +240,7 @@ type RoadmapNodeInput struct {
 // RoadmapViewInput selects one read-only roadmap view.
 type RoadmapViewInput struct {
 	View   string `json:"view,omitempty" jsonschema:"status, overview, tree, coverage, history, render, check, releases, unreleased, changelog, or changelog_check"`
-	NodeID string `json:"node_id,omitempty" jsonschema:"history ID"`
+	NodeID string `json:"node_id,omitempty"`
 	Path   string `json:"path,omitempty"`
 	Offset int    `json:"offset,omitempty"`
 	Limit  int    `json:"limit,omitempty"`
@@ -267,7 +267,7 @@ type ReleaseRecordInput struct {
 	Title       string          `json:"title"`
 	Status      string          `json:"status" jsonschema:"draft, reviewed, published, or superseded"`
 	Reviewer    string          `json:"reviewer,omitempty"`
-	PublishedAt string          `json:"published_at,omitempty" jsonschema:"published only"`
+	PublishedAt string          `json:"published_at,omitempty"`
 	Entries     []release.Entry `json:"entries"`
 }
 
@@ -326,18 +326,18 @@ type PresenceInput struct {
 type DecisionRecordInput struct {
 	ID           string          `json:"id"`
 	Title        string          `json:"title"`
-	Rationale    string          `json:"rationale" jsonschema:"the user's reasons"`
+	Rationale    string          `json:"rationale"`
 	Disposition  string          `json:"disposition"`
 	Actor        string          `json:"actor"`
 	ActorType    string          `json:"actor_type"`
 	Authority    string          `json:"authority" jsonschema:"user_reported or caller_asserted"`
-	ReviewSource string          `json:"review_source,omitempty" jsonschema:"user decision source"`
+	ReviewSource string          `json:"review_source,omitempty"`
 	SupersedesID string          `json:"supersedes_id,omitempty"`
-	Links        []decision.Link `json:"links,omitempty" jsonschema:"up to 16 links: subject, supports, opposes, resulted_in"`
+	Links        []decision.Link `json:"links,omitempty"`
 }
 
 type HistorySearchInput struct {
-	SourceURL string   `json:"source_url,omitempty" jsonschema:"source/citations"`
+	SourceURL string   `json:"source_url,omitempty"`
 	State     string   `json:"state,omitempty" jsonschema:"narrative/decision correction state: current (default), superseded, or all"`
 	Query     string   `json:"query,omitempty" jsonschema:"terms are ANDed; trailing * for prefix"`
 	Topic     string   `json:"topic,omitempty" jsonschema:"topic ID or alias, or roadmap node ID"`
@@ -352,7 +352,7 @@ type HistorySearchInput struct {
 }
 
 type HistoryShowInput struct {
-	Refs     []string `json:"refs" jsonschema:"exact history refs"`
+	Refs     []string `json:"refs"`
 	MaxBytes int      `json:"max_bytes,omitempty"`
 }
 
@@ -378,8 +378,8 @@ type NarrativeRecordInput struct {
 	Creator             string                 `json:"creator"`
 	CreatorInvocationID string                 `json:"creator_invocation_id,omitempty"`
 	SupersedesID        string                 `json:"supersedes_id,omitempty"`
-	Commit              string                 `json:"commit,omitempty" jsonschema:"needs outcome/intent/verification/limitation"`
-	Repo                string                 `json:"repo,omitempty" jsonschema:"commit repository"`
+	Commit              string                 `json:"commit,omitempty"`
+	Repo                string                 `json:"repo,omitempty"`
 }
 
 type ItemCaptureInput struct {
@@ -412,7 +412,7 @@ type ItemInput struct {
 	RoadmapNodeID string `json:"roadmap_node_id,omitempty"`
 	Limit         int    `json:"limit,omitempty"`
 	Audit         bool   `json:"audit,omitempty"`
-	Friction      bool   `json:"friction,omitempty" jsonschema:"friction candidates"`
+	Friction      bool   `json:"friction,omitempty"`
 	MinCount      int    `json:"min_count,omitempty"`
 	MaxBytes      int    `json:"max_bytes,omitempty"`
 }
@@ -436,26 +436,29 @@ type ItemDispositionInput struct {
 }
 
 type TrackPlanRecordInput struct {
-	Progress        *trackplan.ItemProgress `json:"progress,omitempty" jsonschema:"patch one item with exact base_revision and model; omit items"`
+	Edits           []trackplan.Edit        `json:"edits,omitempty" jsonschema:"defer/resume and sources require progress_note"`
+	Progress        *trackplan.ItemProgress `json:"progress,omitempty" jsonschema:"one item"`
 	ReviewedChanges bool                    `json:"reviewed_changes,omitempty"`
 	BaseRevision    int                     `json:"base_revision,omitempty" jsonschema:"latest; agent writes require it"`
 	ID              string                  `json:"id"`
 	Revision        int                     `json:"revision,omitempty"`
-	RoadmapNodeID   string                  `json:"roadmap_node_id,omitempty" jsonschema:"with items: required"`
+	RoadmapNodeID   string                  `json:"roadmap_node_id,omitempty"`
 	TaskID          string                  `json:"task_id,omitempty"`
-	Title           string                  `json:"title,omitempty" jsonschema:"with items: required"`
-	Summary         string                  `json:"summary,omitempty" jsonschema:"with items: required"`
+	Title           string                  `json:"title,omitempty"`
+	Summary         string                  `json:"summary,omitempty"`
 	Status          string                  `json:"status"`
 	Creator         string                  `json:"creator"`
 	Model           string                  `json:"model,omitempty"`
 	WorkItemIDs     []string                `json:"work_item_ids,omitempty"`
-	Items           []trackplan.Item        `json:"items,omitempty" jsonschema:"omit for human review"`
+	Items           []trackplan.Item        `json:"items,omitempty"`
 	LeaseHolder     string                  `json:"lease_holder,omitempty"`
 	LeaseSession    string                  `json:"lease_session,omitempty"`
 	LeaseToken      int64                   `json:"lease_token,omitempty"`
 }
 
 type TrackPlanShowInput struct {
+	Trace         bool   `json:"trace,omitempty" jsonschema:"id, revision, item for reverse citations"`
+	Offset        int    `json:"offset,omitempty"`
 	Policy        bool   `json:"policy,omitempty"`
 	ID            string `json:"id,omitempty"`
 	Revision      int    `json:"revision,omitempty"`
@@ -472,6 +475,7 @@ type TrackPlanShowInput struct {
 // TrackPlanResult holds one revision (outlined, in full, or one item), a
 // revision chain, the plan list, or ready items.
 type TrackPlanResult struct {
+	Trace     *trackplan.Trace                `json:"trace,omitempty"`
 	Policy    *trackplan.Rule                 `json:"policy,omitempty"`
 	Outline   *trackplan.Outline              `json:"outline,omitempty"`
 	Plan      *trackplan.Plan                 `json:"plan,omitempty"`
@@ -653,7 +657,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			return nil, output, nil
 		})
 	registerSyncPublication(server, application)
-	addTool(server, &mcp.Tool{Name: "continuity_procedure", Description: "Read a reviewed procedure; omit id to list."},
+	addTool(server, &mcp.Tool{Name: "continuity_procedure", Description: "Reviewed procedure or list."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input ProcedureShowInput) (*mcp.CallToolResult, ProcedureResult, error) {
 			if input.ID == "" {
 				values, err := application.Procedures.List(ctx, application.ProjectID, procedures.ListOptions{Kind: input.Kind, Status: input.Status, Limit: input.Limit})
@@ -671,7 +675,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			}
 			return nil, ProcedureResult{Procedure: value}, nil
 		})
-	addTool(server, &mcp.Tool{Name: "continuity_resource", Description: "Read a resource with notes; omit id to list."},
+	addTool(server, &mcp.Tool{Name: "continuity_resource", Description: "Resource and notes or list."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input ResourceShowInput) (*mcp.CallToolResult, ResourceShowResult, error) {
 			if input.ID == "" {
 				values, err := application.Resources.List(ctx, application.ProjectID, input.Kind, input.Status, input.Limit)
@@ -712,7 +716,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			}
 			return nil, PinResult{Pin: &value}, nil
 		})
-	addWriteTool(server, application, &mcp.Tool{Name: "continuity_lease", Description: "Manage advisory work leases; renew/release require token. Conflicting acquire names holder."},
+	addWriteTool(server, application, &mcp.Tool{Name: "continuity_lease", Description: "Advisory lease. Token for renew/release."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input LeaseInput) (*mcp.CallToolResult, LeaseResult, error) {
 			kind, id, err := lease.ParseScope(input.Scope)
 			if err != nil {
@@ -769,7 +773,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			}
 			return nil, result, nil
 		})
-	addTool(server, &mcp.Tool{Name: "continuity_usage", Description: "Read exact tokens and estimated cost with rate provenance."},
+	addTool(server, &mcp.Tool{Name: "continuity_usage", Description: "Exact tokens and estimated cost."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input UsageInput) (*mcp.CallToolResult, usage.Report, error) {
 			options := usage.Options{By: input.By, Client: input.Client, Limit: input.Limit}
 			for target, value := range map[*time.Time]string{&options.Since: input.Since, &options.Until: input.Until} {
@@ -790,7 +794,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			report, err := usage.Reporter{DB: application.DB, ProjectID: application.ProjectID, Prices: usage.Prices{Overrides: application.Config.Usage.Prices}}.Report(ctx, options)
 			return nil, report, err
 		})
-	addTool(server, &mcp.Tool{Name: "continuity_work", Description: "Read task, node and action state."},
+	addTool(server, &mcp.Tool{Name: "continuity_work", Description: "Task, node and action state. For next work check reviews separately."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input WorkInput) (*mcp.CallToolResult, WorkResult, error) {
 			var result WorkResult
 			var err error
@@ -831,7 +835,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			}
 			return nil, result, nil
 		})
-	addTool(server, &mcp.Tool{Name: "continuity_presence", Description: "Read local presence/overlap/cleanup candidates; never proves process liveness."},
+	addTool(server, &mcp.Tool{Name: "continuity_presence", Description: "Local presence and overlap. Cannot prove liveness."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input PresenceInput) (*mcp.CallToolResult, presence.Snapshot, error) {
 			now := time.Now().UTC()
 			report, err := application.Presence.List(ctx, application.ProjectID, presence.Query{
@@ -850,7 +854,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			}
 			return nil, result, nil
 		})
-	addTool(server, &mcp.Tool{Name: "continuity_bootstrap", Description: "Read SessionStart bootstrap; unchanged returns a notice unless full."},
+	addTool(server, &mcp.Tool{Name: "continuity_bootstrap", Description: "SessionStart. Use full to repeat unchanged data."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input BootstrapInput) (*mcp.CallToolResult, BootstrapOutput, error) {
 			selection := checkpoint.Selection{CheckpointID: input.CheckpointID, TaskID: input.TaskID, SessionID: input.SessionID}
 			ledger.bind(input.TaskID)
@@ -943,7 +947,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			out.CheckpointReceipt = application.CheckpointReceipt(ctx, created, input.VerifyReadback)
 			return nil, out, nil
 		})
-	addTool(server, &mcp.Tool{Name: "continuity_checkpoint_actions", Description: "List task's unresolved actions; select task_id or all when ambiguous."},
+	addTool(server, &mcp.Tool{Name: "continuity_checkpoint_actions", Description: "Unresolved actions for task_id or all."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input CheckpointActionsInput) (*mcp.CallToolResult, CheckpointActionsOutput, error) {
 			actions, err := application.Checkpoints.ListActions(ctx, application.ProjectID, input.TaskID, input.All)
 			return nil, CheckpointActionsOutput{Actions: actions}, err
@@ -953,7 +957,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			action, err := application.Checkpoints.TransitionAction(ctx, application.ProjectID, input.TaskID, input.ID, input.Status, input.Reason)
 			return nil, actionReceipt(action), err
 		})
-	addTool(server, &mcp.Tool{Name: "continuity_checkpoint_get", Description: "Read exact checkpoint by id or search literal query."},
+	addTool(server, &mcp.Tool{Name: "continuity_checkpoint_get", Description: "Checkpoint by id or literal search."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input CheckpointGetInput) (*mcp.CallToolResult, CheckpointGetResult, error) {
 			if (input.ID == "") == (input.Query == "") {
 				return nil, CheckpointGetResult{}, errors.New("give exactly one of id and query")
@@ -974,7 +978,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			}
 			return nil, CheckpointGetResult{Checkpoint: export}, nil
 		})
-	addWriteTool(server, application, &mcp.Tool{Name: "continuity_roadmap_node", Description: "Record a roadmap node revision."},
+	addWriteTool(server, application, &mcp.Tool{Name: "continuity_roadmap_node", Description: "Append node revision."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input RoadmapNodeInput) (*mcp.CallToolResult, Receipt, error) {
 			priority := 50
 			if input.Priority != nil {
@@ -983,7 +987,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			node, err := application.Roadmap.AppendNode(ctx, roadmap.Node{ProjectID: application.ProjectID, ID: input.ID, Revision: input.Revision, Title: input.Title, Status: input.Status, Priority: priority, Kind: input.Kind, TargetDate: input.TargetDate, TargetRelease: input.TargetRelease, TargetHorizon: input.TargetHorizon, EvidenceRefs: input.EvidenceRefs, SourcePath: input.SourcePath, SourceRef: input.SourceRef})
 			return nil, roadmapNodeReceipt(node), err
 		})
-	addTool(server, &mcp.Tool{Name: "continuity_roadmap_view", Description: "Read roadmap/release/changelog views; never publish."},
+	addTool(server, &mcp.Tool{Name: "continuity_roadmap_view", Description: "Roadmap and release views."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input RoadmapViewInput) (*mcp.CallToolResult, RoadmapViewResult, error) {
 			var result RoadmapViewResult
 			var err error
@@ -1040,7 +1044,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			}
 			return nil, result, nil
 		})
-	addWriteTool(server, application, &mcp.Tool{Name: "continuity_release_record", Description: "Record release revision; publishing requires matching review. No external publication."},
+	addWriteTool(server, application, &mcp.Tool{Name: "continuity_release_record", Description: "Release record only. Publishing needs review."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input ReleaseRecordInput) (*mcp.CallToolResult, release.Record, error) {
 			publishedAt, err := optionalRFC3339(input.PublishedAt)
 			if err != nil {
@@ -1049,7 +1053,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			value, err := application.Releases.Append(ctx, release.Record{ProjectID: application.ProjectID, ID: input.ID, Revision: input.Revision, Version: input.Version, Title: input.Title, Status: input.Status, Reviewer: input.Reviewer, PublishedAt: publishedAt, Entries: input.Entries})
 			return nil, value, err
 		})
-	addWriteTool(server, application, &mcp.Tool{Name: "continuity_decision_record", Description: "Record an explicit user decision with typed links."}, func(ctx context.Context, _ *mcp.CallToolRequest, input DecisionRecordInput) (*mcp.CallToolResult, Receipt, error) {
+	addWriteTool(server, application, &mcp.Tool{Name: "continuity_decision_record", Description: "Record explicit user decision."}, func(ctx context.Context, _ *mcp.CallToolRequest, input DecisionRecordInput) (*mcp.CallToolResult, Receipt, error) {
 		value, err := application.Decisions.Append(ctx, decision.Record{ID: input.ID, ProjectID: application.ProjectID, Title: input.Title, Rationale: input.Rationale, Disposition: input.Disposition, Actor: input.Actor, ActorType: input.ActorType, Authority: input.Authority, ReviewSource: input.ReviewSource, SupersedesID: input.SupersedesID, Links: input.Links})
 		receipt := decisionReceipt(value)
 		if err == nil {
@@ -1061,7 +1065,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 		page, err := application.History.Search(ctx, application.ProjectID, history.SearchOptions{SourceURL: input.SourceURL, State: input.State, Query: input.Query, Topic: input.Topic, Kinds: input.Kinds, Families: input.Families, Since: input.Since, Until: input.Until, Linked: input.Linked, Limit: input.Limit, Offset: input.Offset, MaxBytes: input.MaxBytes})
 		return nil, page, err
 	})
-	addTool(server, &mcp.Tool{Name: "continuity_history_show", Description: "Expand exact history refs within byte budget."}, func(ctx context.Context, _ *mcp.CallToolRequest, input HistoryShowInput) (*mcp.CallToolResult, history.ShowPage, error) {
+	addTool(server, &mcp.Tool{Name: "continuity_history_show", Description: "Expand exact history refs."}, func(ctx context.Context, _ *mcp.CallToolRequest, input HistoryShowInput) (*mcp.CallToolResult, history.ShowPage, error) {
 		page, err := application.History.Show(ctx, application.ProjectID, input.Refs, input.MaxBytes)
 		return nil, page, err
 	})
@@ -1095,7 +1099,19 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 		ledger.add(receipt.Ref)
 		return nil, receipt, nil
 	})
-	addWriteTool(server, application, &mcp.Tool{Name: "continuity_track_plan_record", Description: "Patch progress, replace items, or omit both for human review."}, func(ctx context.Context, _ *mcp.CallToolRequest, input TrackPlanRecordInput) (*mcp.CallToolResult, Receipt, error) {
+	addWriteTool(server, application, &mcp.Tool{Name: "continuity_track_plan_record", Description: "Progress or edits need model, base_revision and proposed status. Full items need title, summary and roadmap_node_id. Omit all three modes for human review."}, func(ctx context.Context, _ *mcp.CallToolRequest, input TrackPlanRecordInput) (*mcp.CallToolResult, Receipt, error) {
+		if input.Edits != nil {
+			if input.Model == "" || input.Items != nil || input.Progress != nil || input.Status != "proposed" || input.ReviewedChanges || input.Title != "" || input.Summary != "" || input.TaskID != "" || input.RoadmapNodeID != "" || input.WorkItemIDs != nil || input.Revision != 0 {
+				return nil, Receipt{}, fmt.Errorf("edits accept only id, base_revision, creator, model, proposed status and lease")
+			}
+			p, err := application.TrackPlans.EditPlan(ctx, application.ProjectID, input.ID, input.BaseRevision, input.Creator, input.Model, input.Edits)
+			if err != nil {
+				return nil, Receipt{}, err
+			}
+			p.Fence.Claim = lease.Claim{Holder: input.LeaseHolder, SessionID: input.LeaseSession, Token: input.LeaseToken}
+			value, err := application.AppendPlan(ctx, p)
+			return nil, planReceipt(value), err
+		}
 		if input.Progress != nil {
 			if input.Model == "" || input.Items != nil || input.Status != "proposed" || input.ReviewedChanges || input.Title != "" || input.Summary != "" || input.TaskID != "" || input.RoadmapNodeID != "" || input.WorkItemIDs != nil || input.Revision != 0 {
 				return nil, Receipt{}, fmt.Errorf("progress accepts only id, base_revision, creator, model, proposed status and lease")
@@ -1118,7 +1134,20 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 		value, err := application.AppendPlan(ctx, trackplan.Plan{ReviewedChanges: input.ReviewedChanges, Fence: lease.Fence{Claim: lease.Claim{Holder: input.LeaseHolder, SessionID: input.LeaseSession, Token: input.LeaseToken}}, ProjectID: application.ProjectID, ID: input.ID, Revision: input.Revision, BaseRevision: input.BaseRevision, RoadmapNodeID: input.RoadmapNodeID, TaskID: input.TaskID, Title: input.Title, Summary: input.Summary, Status: input.Status, Creator: input.Creator, Model: input.Model, WorkItemIDs: input.WorkItemIDs, Items: input.Items})
 		return nil, planReceipt(value), err
 	})
-	addTool(server, &mcp.Tool{Name: "continuity_track_plan", Description: "Read plan outline; detail/item/history expand; omit id to list; policy reads delegation."}, func(ctx context.Context, _ *mcp.CallToolRequest, input TrackPlanShowInput) (*mcp.CallToolResult, TrackPlanResult, error) {
+	addTool(server, &mcp.Tool{Name: "continuity_track_plan", Description: "Plan outline or detail, history, policy. Omit id to list."}, func(ctx context.Context, _ *mcp.CallToolRequest, input TrackPlanShowInput) (*mcp.CallToolResult, TrackPlanResult, error) {
+		if input.Trace {
+			if input.Policy || input.Ready || input.History || input.Detail || input.TaskID != "" || input.Status != "" || input.RoadmapNodeID != "" {
+				return nil, TrackPlanResult{}, fmt.Errorf("trace accepts only id, revision, item and offset")
+			}
+			v, err := application.TrackPlans.TraceItem(ctx, application.ProjectID, trackplan.Address{Plan: input.ID, Revision: input.Revision, Item: input.Item}, input.Offset)
+			if err != nil {
+				return nil, TrackPlanResult{}, err
+			}
+			return nil, TrackPlanResult{Trace: &v}, nil
+		}
+		if input.Offset != 0 {
+			return nil, TrackPlanResult{}, fmt.Errorf("offset requires trace")
+		}
 		if input.Policy {
 			if input.ID != "" || input.Ready || input.History || input.Item != "" {
 				return nil, TrackPlanResult{}, fmt.Errorf("policy read does not select plan content")
@@ -1169,7 +1198,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 		outline := value.Outline()
 		return nil, TrackPlanResult{Outline: &outline}, nil
 	})
-	addWriteTool(server, application, &mcp.Tool{Name: "continuity_item_capture", Description: "Capture pending idea/bug/task/research; active work unchanged."}, func(ctx context.Context, _ *mcp.CallToolRequest, input ItemCaptureInput) (*mcp.CallToolResult, Receipt, error) {
+	addWriteTool(server, application, &mcp.Tool{Name: "continuity_item_capture", Description: "Capture pending work."}, func(ctx context.Context, _ *mcp.CallToolRequest, input ItemCaptureInput) (*mcp.CallToolResult, Receipt, error) {
 		// An item captured mid-task belongs to the session's task unless the caller names one.
 		taskID := cmp.Or(input.TaskID, ledger.task())
 		v, err := application.WorkItems.Capture(ctx, workitem.Capture{Item: workitem.Item{ID: input.ID, ProjectID: application.ProjectID, Kind: input.Kind, Title: input.Title, Body: input.Body, Observed: input.Observed, Reproduction: input.Reproduction, Environment: input.Environment, Severity: input.Severity, Tags: input.Tags, TaskID: taskID, CheckpointID: input.CheckpointID, RoadmapNodeID: input.RoadmapNodeID, Creator: input.Creator, Model: input.Model}, From: input.From})
@@ -1179,7 +1208,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 		}
 		return nil, receipt, err
 	})
-	addTool(server, &mcp.Tool{Name: "continuity_item", Description: "Read item by id; report drafts bug without submission; otherwise list/audit/friction."}, func(ctx context.Context, _ *mcp.CallToolRequest, input ItemInput) (*mcp.CallToolResult, ItemResult, error) {
+	addTool(server, &mcp.Tool{Name: "continuity_item", Description: "Read or list items. Report drafts without submission."}, func(ctx context.Context, _ *mcp.CallToolRequest, input ItemInput) (*mcp.CallToolResult, ItemResult, error) {
 		if input.Report {
 			if input.ID == "" || input.Audit || input.Friction {
 				return nil, ItemResult{}, fmt.Errorf("report requires id and cannot be combined with audit or friction")
@@ -1210,7 +1239,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 		v, err := application.WorkItems.ListPage(ctx, application.ProjectID, workitem.ListOptions{Kind: input.Kind, Status: input.Status, Tag: input.Tag, TaskID: input.TaskID, RoadmapNodeID: input.RoadmapNodeID, Limit: input.Limit})
 		return nil, ItemResult{Page: &v}, err
 	})
-	addWriteTool(server, application, &mcp.Tool{Name: "continuity_item_disposition", Description: "Review item; accepted/deferred stay open; answered needs research findings."}, func(ctx context.Context, _ *mcp.CallToolRequest, input ItemDispositionInput) (*mcp.CallToolResult, Receipt, error) {
+	addWriteTool(server, application, &mcp.Tool{Name: "continuity_item_disposition", Description: "Review item. Accepted/deferred stay open."}, func(ctx context.Context, _ *mcp.CallToolRequest, input ItemDispositionInput) (*mcp.CallToolResult, Receipt, error) {
 		v, err := application.WorkItems.Dispose(ctx, workitem.Disposition{ProjectID: application.ProjectID, ItemID: input.ID, Status: input.Status, Reason: input.Reason, TargetRefs: input.TargetRefs, Creator: input.Creator, Model: input.Model})
 		return nil, dispositionReceipt(v), err
 	})

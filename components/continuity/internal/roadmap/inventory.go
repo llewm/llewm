@@ -326,6 +326,16 @@ func (service Service) TrackInventory(ctx context.Context, projectID string, opt
 	})
 	var unbound int
 	var example, tip string
+	// Keep unreviewed changes visible even when an older operative plan
+	// supplies effective progress. Never use proposed counts for the track.
+	var proposals map[string][]PlanProgress
+	if options.Filter == "resumable" {
+		proposals, err = service.pendingReviews(ctx, projectID)
+		if err != nil {
+			return TrackInventory{}, err
+		}
+	}
+	var reviews []PlanReview
 	filtered := items[:0]
 	for _, item := range items {
 		if item.BindingState == "unbound_task" && taskOpen(tasks[item.SelectedTaskID]) {
@@ -347,6 +357,18 @@ func (service Service) TrackInventory(ctx context.Context, projectID string, opt
 		if options.Filter == "open" && inventoryFinished(item, tasks) {
 			continue
 		}
+		if options.Filter == "resumable" && item.Node != nil && item.CurrentFocus {
+			for _, proposal := range proposals[item.Node.ID] {
+				reviews = append(reviews, PlanReview{NodeID: item.Node.ID, TaskID: proposal.taskID, Plan: proposal, Reason: "proposal awaiting review"})
+			}
+			for _, plan := range plans[item.Node.ID] {
+				tip := tasks[plan.taskID].Latest
+				if !oneOf(plan.Status, "active", "accepted") || plan.Completed >= plan.Total || tip == nil || tip.Status != "completed" {
+					continue
+				}
+				reviews = append(reviews, PlanReview{NodeID: item.Node.ID, TaskID: plan.taskID, Plan: plan, Reason: "completed task with remaining plan work"})
+			}
+		}
 		if inventoryMatches(item, options.Filter) {
 			filtered = append(filtered, item)
 		}
@@ -366,7 +388,14 @@ func (service Service) TrackInventory(ctx context.Context, projectID string, opt
 	}
 	result.Items = append(result.Items, filtered[start:end]...)
 	result.Omitted = result.Total - len(result.Items)
-	result.Truncated = result.Omitted > 0
+	result.Reviews = reviews[:min(len(reviews), options.Limit)]
+	result.ReviewsOmitted = len(reviews) - len(result.Reviews)
+	for i := range result.Reviews {
+		if err := service.reviewDecisions(ctx, projectID, &result.Reviews[i]); err != nil {
+			return TrackInventory{}, err
+		}
+	}
+	result.Truncated = result.Omitted > 0 || result.ReviewsOmitted > 0
 	for _, item := range filtered {
 		result.Truncated = result.Truncated || item.ActionsTruncated || item.WorkItemsTruncated
 	}
@@ -828,10 +857,64 @@ func outlineProgress(plans []PlanProgress) *PlanProgress {
 	return selected
 }
 
+func (service Service) pendingReviews(ctx context.Context, project string) (map[string][]PlanProgress, error) {
+	rows, err := service.DB.QueryContext(ctx, `SELECT p.roadmap_node_id,p.id,p.revision,coalesce(p.task_id,''),
+ SUM(CASE WHEN i.status='completed' THEN 1 ELSE 0 END),COUNT(i.id)
+ FROM track_plan_revisions p LEFT JOIN track_plan_items i ON i.project_id=p.project_id
+ AND i.plan_id=p.id AND i.plan_revision=p.revision AND i.status!='superseded'
+ WHERE p.project_id=? AND p.status='proposed'
+ AND NOT EXISTS(SELECT 1 FROM track_plan_revisions newer WHERE newer.project_id=p.project_id AND newer.id=p.id AND newer.revision>p.revision)
+ GROUP BY p.id,p.revision,p.roadmap_node_id ORDER BY p.id`, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]PlanProgress{}
+	for rows.Next() {
+		var node string
+		p := PlanProgress{Status: "proposed"}
+		if err := rows.Scan(&node, &p.ID, &p.Revision, &p.taskID, &p.Completed, &p.Total); err != nil {
+			return nil, err
+		}
+		out[node] = append(out[node], p)
+	}
+	return out, rows.Err()
+}
+
+// Only direct, current decisions are evidence. Do not infer a link by date.
+func (service Service) reviewDecisions(ctx context.Context, project string, r *PlanReview) error {
+	rows, err := service.DB.QueryContext(ctx, `SELECT d.id FROM decision_records d
+ WHERE d.project_id=? AND d.disposition='accepted'
+ AND NOT EXISTS (SELECT 1 FROM decision_records s WHERE s.project_id=d.project_id AND s.supersedes_id=d.id)
+ AND EXISTS (SELECT 1 FROM decision_links l WHERE l.project_id=d.project_id AND l.decision_id=d.id AND (
+ (l.target_kind='roadmap_node' AND l.target_id=?) OR
+ (l.target_kind='track_plan' AND l.target_id=?) OR
+ (l.target_kind='task' AND l.target_id=?) OR
+ (l.target_kind='work_item' AND l.target_id IN (
+ SELECT item_id FROM track_plan_work_items WHERE project_id=d.project_id AND plan_id=? AND plan_revision=?))))
+ ORDER BY d.recorded_at DESC,d.id LIMIT 4`, project, r.NodeID, r.Plan.ID, r.TaskID, r.Plan.ID, r.Plan.Revision)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		if len(r.DecisionIDs) == 3 {
+			r.MoreDecisions = true
+			break
+		}
+		r.DecisionIDs = append(r.DecisionIDs, id)
+	}
+	return rows.Err()
+}
+
 // latestPlanStates returns the effective revision and progress of each
 // track plan, grouped by roadmap node.
 func (service Service) latestPlanStates(ctx context.Context, projectID string) (map[string][]PlanProgress, error) {
-	rows, err := service.DB.QueryContext(ctx, `SELECT p.roadmap_node_id, p.id,p.revision,p.status,
+	rows, err := service.DB.QueryContext(ctx, `SELECT p.roadmap_node_id, p.id,p.revision,p.status,coalesce(p.task_id,''),
  EXISTS(SELECT 1 FROM track_plan_items i WHERE i.project_id=p.project_id AND i.plan_id=p.id AND i.plan_revision=p.revision AND i.child_plan_id<>''),
 		(SELECT COUNT(*) FROM track_plan_items i WHERE i.project_id=p.project_id AND i.plan_id=p.id AND i.plan_revision=p.revision AND i.status='completed'),
 		(SELECT COUNT(*) FROM track_plan_items i WHERE i.project_id=p.project_id AND i.plan_id=p.id AND i.plan_revision=p.revision AND i.status!='superseded')
@@ -847,7 +930,7 @@ func (service Service) latestPlanStates(ctx context.Context, projectID string) (
 		var node string
 		var linked bool
 		var state PlanProgress
-		if err = rows.Scan(&node, &state.ID, &state.Revision, &state.Status, &linked, &state.Completed, &state.Total); err != nil {
+		if err = rows.Scan(&node, &state.ID, &state.Revision, &state.Status, &state.taskID, &linked, &state.Completed, &state.Total); err != nil {
 			return nil, err
 		}
 		if linked {

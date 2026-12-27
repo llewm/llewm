@@ -58,6 +58,8 @@ type Summary struct {
 }
 
 type List struct {
+	Reviews          []roadmap.PlanReview         `json:"reviews,omitempty"`
+	ReviewsOmitted   int                          `json:"reviews_omitted,omitempty"`
 	LatestSaved      *roadmap.SavedTip            `json:"latest_saved,omitempty"`
 	OpenUnbound      int                          `json:"open_unbound,omitempty"`
 	SchemaVersion    int                          `json:"schema_version"`

@@ -97,3 +97,47 @@ This interface requires MCP/writer API 121 and database migration
 client, and verify the running MCP identity. Updating source or skills does not
 upgrade an already-running server. No live store or client is upgraded merely
 by implementing this feature.
+
+## Editing and tracing a change of direction
+
+Read the latest accepted or active revision and the affected items. For example,
+a user suggests a library during a reading trial and an agent recommends doing
+it first. Keep the unfinished check visible and say why the priority changed.
+
+```sh
+llewm track-plan edit reading --base-revision 4 --creator agent --model example <<'JSON'
+[
+  {"op":"defer","item_id":"cursor","progress_note":"Resume cursor checks after the library trial."},
+  {"op":"add","item_id":"library","title":"Try a shared library","before":"cursor",
+   "progress_note":"User suggested this during reading. Agent recommends testing book selection first.",
+   "sources":[{"plan":"reading","revision":4,"item":"cursor"}]}
+]
+JSON
+llewm track-plan trace reading cursor --revision 4
+```
+
+MCP API 149 accepts the same array as `edits` on `continuity_track_plan_record`
+with `id`, `base_revision`, `creator`, `model`, `status: "proposed"` and any
+required lease. Send 1–100 operations in order. The normal review policy
+applies once to the resulting snapshot. If the base changed or a proposal
+is pending, inspect the latest revision before retrying.
+
+- Use `add` with a new ID and title, or `update` with an existing ID.
+  Omitted fields stay unchanged. Set `parent_id` to move an item, or use an
+  empty string to detach it. Use `before` to reorder, with an empty string
+  for last. Dependencies still control readiness. Supply the complete new
+  `depends_on` list when changing it.
+- Use `defer` to block an item or `resume` to return it to pending. Give a
+  reason in `progress_note`. Structural changes need a separate operation.
+- For partial work, describe the remainder on the original item and cite
+  its exact prior revision on the new item. Use the reviewed `track-plan split`
+  workflow for atomic moves into child plans. An edit affects one plan.
+- Give a `progress_note` with `sources`. These citations append to evidence.
+  Use `evidence_refs` for other records such as decisions. A citation alone
+  establishes neither parentage nor completion.
+
+For MCP tracing, call `continuity_track_plan` with `trace: true`, `id`,
+`revision` and `item`. Follow `item.evidence_refs` backward and `cited_by`
+forward. Each result covers one hop. Historical snapshots and proposals
+can both cite a source. Check their statuses and increase `offset` by 50
+while `more` is true.

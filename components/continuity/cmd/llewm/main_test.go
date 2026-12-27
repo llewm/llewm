@@ -1546,6 +1546,8 @@ func TestMCPStdio(t *testing.T) {
 		{"continuity_track_plan_record", map[string]any{"id": "mcp-proposal", "roadmap_node_id": "continuity.roadmap", "title": "MCP proposal", "summary": "Proposed steps", "status": "proposed", "creator": "agent", "model": "model-x", "items": []map[string]any{{"id": "one", "position": 1, "title": "One", "detail": "First step", "status": "pending", "depends_on": []string{}, "evidence_refs": []string{}, "work_item_ids": []string{}}}}, `"status":"proposed"`},
 		{"continuity_track_plan_record", map[string]any{"id": "mcp-proposal", "status": "accepted", "creator": "human-review"}, `"ref":"plan:mcp-proposal@2","status":"accepted"`},
 		{"continuity_track_plan_record", map[string]any{"id": "mcp-proposal", "status": "proposed", "creator": "agent", "model": "fixture-model", "base_revision": 2, "progress": map[string]any{"item_id": "one", "status": "active"}}, `"ref":"plan:mcp-proposal@3"`},
+		{"continuity_track_plan_record", map[string]any{"id": "mcp-proposal", "base_revision": 3, "model": "fixture-model", "creator": "agent", "status": "proposed", "edits": []map[string]any{{"op": "add", "item_id": "two", "title": "Trace", "sources": []map[string]any{{"plan": "mcp-proposal", "revision": 3, "item": "one"}}, "progress_note": "New direction from one"}}}, `"ref":"plan:mcp-proposal@4"`},
+		{"continuity_track_plan", map[string]any{"id": "mcp-proposal", "item": "one", "revision": 3, "trace": true}, `"cited_by":[{`},
 		{"continuity_track_plan", map[string]any{"task_id": "mcp-smoke"}, `"ready_count":1`},
 		{"continuity_track_plan", map[string]any{"id": "plan:mcp-plan"}, `"outline":{`},
 		{"continuity_track_plan", map[string]any{"id": "mcp-plan", "history": true}, `"revisions":[{`},

@@ -69,7 +69,8 @@ type Packet struct {
 	RecoveryNotice string `json:"recovery_notice,omitempty"`
 	// Briefs are one-line summaries of the open plan items the next action
 	// names by slice label or item:ID, read from plan records.
-	Briefs []string `json:"briefs,omitempty"`
+	Briefs     []string `json:"briefs,omitempty"`
+	PlanNotice string   `json:"plan_notice,omitempty"`
 	// Choice says which rule chose the task and names other active tasks
 	// (machine-observed at bootstrap time).
 	Choice *Choice `json:"choice,omitempty"`
@@ -258,7 +259,13 @@ func (c Compiler) ScopeNotice(ctx context.Context, cp checkpoint.Checkpoint) str
 	if cp.PredecessorCheckpointID != "" {
 		prior, err := c.Checkpoints.LatestSelected(ctx, cp.ProjectID, checkpoint.Selection{CheckpointID: cp.PredecessorCheckpointID})
 		if err == nil && prior != nil && prior.TaskID == cp.TaskID {
-			refs = append(append([]string{}, prior.EvidenceRefs...), refs...)
+			var priorPlans []string
+			for _, ref := range prior.EvidenceRefs {
+				if strings.HasPrefix(ref, "plan:") {
+					priorPlans = append(priorPlans, ref)
+				}
+			}
+			refs = append(priorPlans, refs...)
 		}
 	}
 	return (trackplan.Service{DB: c.Checkpoints.DB}).CheckpointScope(ctx, cp.ProjectID, cp.TaskID, refs)
@@ -502,6 +509,12 @@ func (c Compiler) addNotices(ctx context.Context, projectID string, packet *Pack
 	taskID := ""
 	if packet.Checkpoint != nil {
 		taskID = packet.Checkpoint.TaskID
+		if c.Checkpoints.DB != nil && packet.Checkpoint.Status == "completed" && taskID != "" {
+			scope := c.ScopeNotice(ctx, *packet.Checkpoint)
+			if strings.Contains(scope, "Open plan work:") || strings.Contains(scope, "Context only:") || strings.Contains(scope, "Proposal pending.") {
+				packet.PlanNotice = scope
+			}
+		}
 		if c.CodeCheck != nil {
 			packet.CodeWarning = c.CodeCheck(ctx, projectID, packet.Checkpoint.ID)
 		}
@@ -556,6 +569,10 @@ func (c Compiler) fit(packet Packet) (Packet, error) {
 		}
 		if len(packet.Briefs) > 0 {
 			packet.Briefs = packet.Briefs[:len(packet.Briefs)-1]
+			continue
+		}
+		if packet.PlanNotice != "" {
+			packet.PlanNotice = ""
 			continue
 		}
 		if len(packet.Pins) > 0 {
@@ -738,6 +755,9 @@ func renderMarkdown(packet Packet, client string) string {
 			fmt.Fprintf(&out, "- Task ID: %s\n", packet.Checkpoint.TaskID)
 		}
 		fmt.Fprintf(&out, "- Status: %s\n- Summary: %s\n- Next action: %s\n\n", packet.Checkpoint.Status, packet.Checkpoint.Summary, packet.Checkpoint.NextAction)
+		if packet.PlanNotice != "" {
+			fmt.Fprintf(&out, "**Plan review:** %s\n\n", packet.PlanNotice)
+		}
 		if len(packet.CheckpointDetailsOmitted) > 0 {
 			fmt.Fprintf(&out, "**Checkpoint detail deferred by size budget:** %s. Before acting, retrieve checkpoint `%s` with continuity_checkpoint_get or `llewm checkpoint show %s`. Saved history is unchanged.\n\n", strings.Join(packet.CheckpointDetailsOmitted, ", "), packet.Checkpoint.ID, packet.Checkpoint.ID)
 		}

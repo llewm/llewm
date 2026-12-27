@@ -112,3 +112,12 @@ The [console](console.md) browses the same bounded saved state, with explicit
 navigation and a CLI fallback. Browsing a checkpoint does not resume it.
 See [CLI output](cli-output-contract.md), [track continuity](track-continuity.md),
 and [roadmap control](roadmap-control.md).
+
+## Reviewing unfinished scope
+
+Check `llewm work list --view next` after a change of session or focus.
+Its separate `reviews` list calls out pending proposals and remaining plan
+work on completed tasks, with related decision IDs where available. Inspect
+the named revision before choosing work. A review entry grants no approval.
+If `reviews_omitted` is positive, increase the limit. The console shows a
+review count. See [editing and tracing](plan-agency.md#editing-and-tracing-a-change-of-direction).

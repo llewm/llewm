@@ -43,3 +43,20 @@ func TestSplitFullPlanAndPatchOneItemThroughCLI(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestCLIEditAndTrace(t *testing.T) {
+	testProject(t)
+	runCLI(t, "", "init")
+	p := trackplan.Plan{ID: "source", RoadmapNodeID: "release-track", Creator: "human", Title: "Release", Summary: "Trial", Status: "active", Items: []trackplan.Item{{ID: "first", Position: 1, Title: "Trial", Status: "active"}}}
+	runCLI(t, "", "track-plan", "record", "--file", writeJSONFile(t, p))
+	patch := `[{"op":"add","item_id":"next","title":"Trial branch","progress_note":"New priority while trial was active","sources":[{"plan":"source","revision":1,"item":"first"}]}]`
+	receipt := runCLI(t, patch, "track-plan", "edit", "source", "--creator", "fixture", "--model", "test", "--base-revision", "1")
+	if !strings.Contains(receipt, "proposed") {
+		t.Fatal(receipt)
+	}
+	got := runCLI(t, "", "track-plan", "trace", "source", "first", "--revision", "1")
+	var v trackplan.Trace
+	if err := json.Unmarshal([]byte(got), &v); err != nil || len(v.CitedBy) != 1 || v.CitedBy[0].Address.Item != "next" {
+		t.Fatal(got, err)
+	}
+}

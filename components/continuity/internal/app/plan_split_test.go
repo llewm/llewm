@@ -38,6 +38,10 @@ func TestPlanSplitPreviewApplyHistoryAndStaleRollback(t *testing.T) {
 	if _, err := a.SplitPlan(ctx, split, "reviewer", true, nil); err == nil {
 		t.Fatal("accepted stale replay")
 	}
+	trace, err := a.TrackPlans.TraceItem(ctx, "p", trackplan.Address{Plan: "plan", Revision: 1, Item: "done"}, 0)
+	if err != nil || len(trace.CitedBy) != 1 || trace.CitedBy[0].Address.Plan != "existing" || trace.CitedBy[0].Address.Revision != 2 {
+		t.Fatal(trace, err)
+	}
 	moved, err := brief.Build(ctx, a.DB, "p", "done")
 	if err != nil || moved.PlanID != "existing" || moved.Status != "completed" || !slices.Contains(moved.OtherEvidence, "commit:abc") || !slices.Contains(moved.OtherEvidence, "plan:plan@1/done") {
 		t.Fatal(moved, err)

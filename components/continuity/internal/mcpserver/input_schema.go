@@ -56,6 +56,8 @@ func inputSchema[T any]() *jsonschema.Schema {
 		for _, name := range []string{"completed", "changes", "verified", "attempts", "evidence_refs", "action_updates", "carry_forward_action_ids"} {
 			array(p[name], 0, 64)
 		}
+		p["action_updates"].Items.Properties["id"].Description = ""
+		p["action_updates"].Items.Properties["reason"].Description = ""
 		enum(p["action_updates"].Items.Properties["status"], "completed", "superseded")
 	case CheckpointActionInput:
 		enum(p["status"], "completed", "superseded")
@@ -133,6 +135,11 @@ func inputSchema[T any]() *jsonschema.Schema {
 		enum(p["status"], workitem.Statuses...)
 		array(p["target_refs"], 0, 32)
 	case TrackPlanRecordInput:
+		array(p["edits"], 1, 100)
+		for _, key := range []string{"sources", "evidence_refs", "depends_on"} {
+			array(p["edits"].Items.Properties[key], 0, 64)
+		}
+		enum(p["edits"].Items.Properties["op"], "add", "update", "defer", "resume")
 		enum(p["status"], "proposed", "accepted", "active", "completed", "superseded")
 		p["items"].MinItems, p["items"].MaxItems = ptr(1), ptr(100)
 		// null (or omission) selects human review, an empty array is an invalid plan.

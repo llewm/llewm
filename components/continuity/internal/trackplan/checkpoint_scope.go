@@ -29,14 +29,22 @@ func (s Service) CheckpointScope(ctx context.Context, project, task string, refs
 
 func scopeNotice(ctx context.Context, tx *sql.Tx, project, task string, refs []string) (string, error) {
 	cited := map[string]int{}
+	citedItems := map[string][]string{}
+	standalone := false
 	for _, ref := range refs {
+		if ref == "scope:standalone" {
+			standalone = true
+		}
 		if !strings.HasPrefix(ref, "plan:") {
 			continue
 		}
 		id, revision, ok := strings.Cut(strings.TrimPrefix(ref, "plan:"), "@")
-		revision, _, _ = strings.Cut(revision, "/")
+		revision, item, _ := strings.Cut(revision, "/")
 		if n, err := strconv.Atoi(revision); ok && err == nil && n > 0 {
 			cited[id] = n
+			if item != "" {
+				citedItems[id] = append(citedItems[id], item)
+			}
 		}
 	}
 	bindings := map[string]string{}
@@ -101,10 +109,16 @@ func scopeNotice(ctx context.Context, tx *sql.Tx, project, task string, refs []s
 		if nodes > 0 {
 			return "Roadmap binding only. Confirm which plan items this task covers.", nil
 		}
+		if standalone {
+			return "Standalone work declared. No plan progress implied.", nil
+		}
 		return "No task binding found. Confirm standalone work or identify its scope.", nil
 	}
 
 	var notes []string
+	if standalone {
+		notes = append(notes, "Standalone declaration conflicts with a linked plan. Confirm task scope.")
+	}
 	if len(direct) > 1 || nodes > 1 {
 		notes = append(notes, "Multiple bindings. Confirm task scope.")
 	}
@@ -127,6 +141,17 @@ func scopeNotice(ctx context.Context, tx *sql.Tx, project, task string, refs []s
 		label := fmt.Sprintf("%s@%d", scopeID(id), p.Revision)
 		if n := cited[id]; n != 0 && n != p.Revision && len(notes) < 4 {
 			notes = append(notes, fmt.Sprintf("%s cited at %d.", label, n))
+		}
+		for _, itemID := range citedItems[id] {
+			if len(notes) >= 4 {
+				break
+			}
+			item, ok := p.Item(itemID)
+			if !ok {
+				notes = append(notes, fmt.Sprintf("%s no longer contains %s. Check moves before updating progress.", label, scopeID(itemID)))
+			} else if item.Status != "completed" && item.Status != "superseded" {
+				notes = append(notes, fmt.Sprintf("%s/%s is %s. A checkpoint alone does not update plan progress.", label, scopeID(itemID), item.Status))
+			}
 		}
 		if p.Status == "completed" {
 			return nil

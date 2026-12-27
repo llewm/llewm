@@ -41,6 +41,7 @@ func TestTrackPlanRecordsRoundTripReplayCollisionAndDependencies(t *testing.T) {
 	second.Items[0].ProgressNote = "Codec checks passed"
 	second.Items[0].EvidenceRefs = []string{"commit:0123456789abcdef0123456789abcdef01234567"}
 	second.Items[1].Status = "ready"
+	second.Items[1].EvidenceRefs = append(second.Items[1].EvidenceRefs, "plan:portable-track-plan@1/codec")
 	if _, err := service.AppendPlan(ctx, second); err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +111,10 @@ func TestTrackPlanRecordsRoundTripReplayCollisionAndDependencies(t *testing.T) {
 	}
 	if history[1].Model != "fixture-model" || history[1].Change.Kind != "progress" || history[1].Change.BaselineRevision != first.Revision || history[1].Items[0].ProgressNote != "Codec checks passed" {
 		t.Fatal("autonomous progress provenance did not round trip")
+	}
+	trace, err := (trackplan.Service{DB: targetDB}).TraceItem(targetCtx, targetProject, trackplan.Address{Plan: first.ID, Revision: 1, Item: "codec"}, 0)
+	if err != nil || len(trace.CitedBy) != 1 || trace.CitedBy[0].Address.Item != "qualification" {
+		t.Fatal(trace, err)
 	}
 	reloaded, err := LoadOperationalRecords(targetCtx, targetDB, targetProject)
 	if err != nil {

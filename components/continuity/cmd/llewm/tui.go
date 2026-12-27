@@ -1174,6 +1174,9 @@ func (v *terminalView) context() string {
 	switch v.view {
 	case "tracks":
 		summary := fmt.Sprintf("Tracks · filter %s · %d of %d", v.filter, len(v.work.Items), v.work.InventoryTotal)
+		if n := len(v.work.Reviews) + v.work.ReviewsOmitted; n > 0 {
+			summary += fmt.Sprintf(" · %d for review (see work list --view next)", n)
+		}
 		if v.work.OpenUnbound > 0 {
 			summary += fmt.Sprintf(" · %d unbound (f)", v.work.OpenUnbound)
 		}

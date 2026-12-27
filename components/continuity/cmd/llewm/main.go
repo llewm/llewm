@@ -199,6 +199,19 @@ func workCommand() *cobra.Command {
 				writeWorkItemLine(cmd, item)
 			}
 			if result.View == "next" {
+				for _, r := range result.Reviews {
+					fmt.Fprintf(cmd.OutOrStdout(), "Review only: plan:%s@%d [%s] %s (%d/%d complete) node=%s", r.Plan.ID, r.Plan.Revision, r.Plan.Status, r.Reason, r.Plan.Completed, r.Plan.Total, r.NodeID)
+					for _, id := range r.DecisionIDs {
+						fmt.Fprintf(cmd.OutOrStdout(), " decision:%s", id)
+					}
+					if r.MoreDecisions {
+						fmt.Fprint(cmd.OutOrStdout(), " …")
+					}
+					fmt.Fprintln(cmd.OutOrStdout())
+				}
+				if result.ReviewsOmitted > 0 {
+					fmt.Fprintf(cmd.OutOrStdout(), "Reviews omitted: %d\n", result.ReviewsOmitted)
+				}
 				fmt.Fprintf(cmd.OutOrStdout(), "Ready plan items: %d", result.ReadyTotal)
 				if result.ReadyOmitted > 0 {
 					fmt.Fprintf(cmd.OutOrStdout(), " (%d omitted)", result.ReadyOmitted)
@@ -956,7 +969,7 @@ item finished); --creator names the reviewing human.`, Args: cobra.MaximumNArgs(
 	check.Flags().StringVar(&checkPath, "path", trackplan.CurrentPlanProjectionPath, "project-relative projection file to check")
 	check.Flags().StringVar(&checkOutput, "output", "text", "text or json")
 
-	parent.AddCommand(record, show, check, planProgressCommand(), planSplitCommand())
+	parent.AddCommand(record, show, check, planProgressCommand(), planSplitCommand(), planEditCommand(), planTraceCommand())
 	var policyNode string
 	policy := &cobra.Command{Use: "policy", Short: "Read effective planning delegation for a track", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		return withApp(cmd, func(application *app.App) error {

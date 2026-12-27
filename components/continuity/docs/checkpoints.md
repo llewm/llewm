@@ -249,6 +249,14 @@ checkpoint preflight and JSON save receipts. The MCP dry run returns it
 inside `preflight`. CLI text dry runs print the notice. Plain text saves
 keep their existing output. There are no new required inputs.
 
+With API 149, include `plan:ID@REV/ITEM` in `evidence_refs` to check a
+specific item on a linked plan. A stale revision, missing item or open
+status can require attention. Save routine progress through the plan
+interface. Checkpoint saves never advance items. For independent work,
+`scope:standalone` records the declaration for that checkpoint only.
+Existing bindings still take precedence. A completed checkpoint can carry
+a plan reminder into bootstrap when space permits.
+
 Review the notice before marking a task completed. For example, reconciling
 the last trial action can leave a blocked presentation phase. Keep the task
 in progress with the remaining phase as the next action, or explain the
