@@ -18,7 +18,7 @@ import (
 // IndexVersion identifies the derived inventory schema and interpretation.
 // Change it whenever block validation, semantic validation, or record and
 // reference indexing semantics change.
-const IndexVersion = 7
+const IndexVersion = 8
 
 // ErrIndexRebuild means the derived inventory cannot be trusted and must be
 // reconstructed from validated transport blocks.

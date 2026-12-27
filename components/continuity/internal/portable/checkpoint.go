@@ -63,13 +63,13 @@ type portableCheckpointTransition struct {
 
 func loadCheckpointSpecs(ctx context.Context, source queryer, projectID, projectRoot, lineageID string) ([]EnvelopeSpec, error) {
 	result := make([]EnvelopeSpec, 0)
-	rows, err := exportRows(ctx, source, "checkpoints", `SELECT id,COALESCE(session_id,''),COALESCE(task_id,''),task_title,status,summary,next_action,payload_json,created_at FROM checkpoints WHERE project_id=? ORDER BY created_at,id`, projectID)
+	rows, err := exportRows(ctx, source, "checkpoints", `SELECT id,COALESCE(session_id,''),COALESCE(task_id,''),task_title,status,summary,next_action,payload_json,created_at,COALESCE(predecessor_checkpoint_id,'') FROM checkpoints WHERE project_id=? ORDER BY created_at,id`, projectID)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		var id, sessionID, taskID, task, status, summary, nextAction, raw, created string
-		if err := rows.Scan(&id, &sessionID, &taskID, &task, &status, &summary, &nextAction, &raw, &created); err != nil {
+		var id, sessionID, taskID, task, status, summary, nextAction, raw, created, parent string
+		if err := rows.Scan(&id, &sessionID, &taskID, &task, &status, &summary, &nextAction, &raw, &created, &parent); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -79,7 +79,7 @@ func loadCheckpointSpecs(ctx context.Context, source queryer, projectID, project
 			return nil, fmt.Errorf("decode checkpoint %s: %w", id, err)
 		}
 		recordedAt, err := time.Parse(time.RFC3339Nano, created)
-		if err != nil || value.ID != id || value.ProjectID != projectID || value.SessionID != sessionID || value.TaskID != taskID || value.Task != task || value.Status != status || value.Summary != summary || value.NextAction != nextAction || !value.CreatedAt.Equal(recordedAt) {
+		if err != nil || value.PredecessorCheckpointID != parent || value.ID != id || value.ProjectID != projectID || value.SessionID != sessionID || value.TaskID != taskID || value.Task != task || value.Status != status || value.Summary != summary || value.NextAction != nextAction || !value.CreatedAt.Equal(recordedAt) {
 			rows.Close()
 			return nil, fmt.Errorf("checkpoint %s column or payload mismatch", id)
 		}
@@ -89,6 +89,19 @@ func loadCheckpointSpecs(ctx context.Context, source queryer, projectID, project
 			return nil, err
 		}
 		result = append(result, spec)
+		if parent != "" {
+			if !portableCheckpointIdentifier(parent, projectID, projectRoot) || parent == id || taskID == "" {
+				rows.Close()
+				return nil, fmt.Errorf("checkpoint %s has invalid predecessor", id)
+			}
+			edge := predecessorPayload{Parent: parent}
+			body, err := json.Marshal(edge)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			result = append(result, EnvelopeSpec{LineageID: lineageID, RecordType: "checkpoint_predecessor", RecordSchemaVersion: 1, RecordID: id, RecordedAt: recordedAt, Authority: "caller_asserted", Index: json.RawMessage("{}"), Refs: edge.refs(id), Payload: body})
+		}
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()

@@ -55,6 +55,7 @@ type ImportApplyResult struct {
 }
 
 type decodedOperationalBundle struct {
+	predecessors   map[string]predecessorLink
 	checkpoints    map[string]checkpoint.Checkpoint
 	actions        map[string]portableCheckpointAction
 	transitions    map[string]portableCheckpointTransition
@@ -158,6 +159,9 @@ func applyOperationalBundleWithin(ctx context.Context, tx *sql.Tx, projectID str
 		return result, err
 	}
 	if err := appendCheckpoints(ctx, tx, projectID, decoded, appendKeys); err != nil {
+		return result, err
+	}
+	if err := appendPredecessors(ctx, tx, projectID, decoded, appendKeys); err != nil {
 		return result, err
 	}
 	if err := appendCheckpointContexts(ctx, tx, projectID, decoded.contexts, appendKeys); err != nil {
@@ -306,7 +310,7 @@ func decodeImportChanges(ctx context.Context, source queryer, projectID string, 
 func decodeOperationalBundle(bundle Bundle) (decodedOperationalBundle, error) {
 	validPlanText := newTrackPlanTextValidation().valid
 	decoded := decodedOperationalBundle{
-		checkpoints: make(map[string]checkpoint.Checkpoint), actions: make(map[string]portableCheckpointAction), transitions: make(map[string]portableCheckpointTransition),
+		predecessors: make(map[string]predecessorLink), checkpoints: make(map[string]checkpoint.Checkpoint), actions: make(map[string]portableCheckpointAction), transitions: make(map[string]portableCheckpointTransition),
 		roadmap:     newPortableRoadmapRecords(),
 		releases:    make(map[string]release.Record),
 		reviews:     newPortableReviewRecords(),
@@ -501,6 +505,12 @@ func decodeOperationalBundle(bundle Bundle) (decodedOperationalBundle, error) {
 				return decoded, err
 			}
 			decoded.trackPlans.Plans[roadmapRecordKey(envelope.RecordID, envelope.RecordRevision)] = value
+		case "checkpoint_predecessor":
+			link, err := decodePredecessor(envelope)
+			if err != nil {
+				return decoded, err
+			}
+			decoded.predecessors[envelope.RecordID] = link
 		case "checkpoint":
 			var payload checkpointPayload
 			if err := strictDecode(envelope.Payload, &payload); err != nil {
@@ -660,6 +670,9 @@ func decodeWorkNarrative(envelope Envelope, payload workNarrativePayload) (workn
 }
 
 func validateApplyDependencies(ctx context.Context, tx *sql.Tx, projectID string, decoded decodedOperationalBundle, appendKeys map[string]struct{}) error {
+	if err := validatePredecessors(ctx, tx, projectID, decoded, appendKeys); err != nil {
+		return err
+	}
 	if err := decoded.tasks.validate(ctx, tx, projectID, decoded, appendKeys); err != nil {
 		return err
 	}

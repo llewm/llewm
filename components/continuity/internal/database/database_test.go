@@ -14,7 +14,7 @@ import (
 )
 
 // latestMigration is the newest migration this build embeds.
-const latestMigration = "102_track_plan_children.sql"
+const latestMigration = "103_checkpoint_predecessors.sql"
 
 func migrationsBefore(to string) []string {
 	names := []string{}
@@ -764,5 +764,43 @@ func TestBacklinkReverseIndexesAreInstalled(t *testing.T) {
 		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name=?`, name).Scan(&found); err != nil || found != name {
 			t.Fatalf("missing index %s: %v", name, err)
 		}
+	}
+}
+
+func TestMigration103PreservesLocalCheckpointGuard(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(t.TempDir(), "schema-102.db"))+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := migrate(ctx, db, migrationsBefore("103_checkpoint_predecessors.sql")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO projects(id,root,name,created_at) VALUES('p','/p','p','2026-12-27T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	const insert = `INSERT INTO checkpoints(id,project_id,task_id,task_title,status,summary,next_action,payload_json,created_at,predecessor_checkpoint_id) VALUES(?,'p','task','Title','completed','Done','None','{}','2026-12-27T00:00:00Z',?)`
+	if _, err := db.Exec(insert, "base", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(insert, "first", "base"); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(ctx, db, migrationsAfter("102_track_plan_children.sql")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(insert, "second", "base"); err == nil || !strings.Contains(err.Error(), "already has a continuation") {
+		t.Fatalf("duplicate local continuation: %v", err)
+	}
+	if _, err := db.Exec(insert, "imported", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE checkpoints SET predecessor_checkpoint_id='base' WHERE id='imported'`); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM checkpoints WHERE predecessor_checkpoint_id='base'`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("branches: %d %v", n, err)
 	}
 }

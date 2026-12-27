@@ -63,7 +63,18 @@ assuming every local table or source body is included.
 
 ### Task history
 
-Format 3 includes two additional schema-1 record families.
+Format 3 includes these schema-1 task history records.
+
+- `checkpoint_predecessor` names the child by record ID and carries the exact
+  predecessor ID. Its timestamp is the child's creation time. Both checkpoint
+  records are dependencies. An upgraded source exports existing links without
+  changing any checkpoint envelope or hash. Import fills only an absent link
+  on a newly or previously imported checkpoint, in both the database column
+  and local JSON. Native roots are protected. Cross-task links, cycles,
+  and conflicting parents block the transaction. Schema 103 permits imported
+  siblings so independent offline continuations remain available for fork
+  resolution. Local inserts still enforce one continuation per predecessor.
+  A checkpoint without a link remains unchanged.
 
 - `task_lineage_event` preserves the event ID, operation, task and optional
   target, checkpoint, time and redacted reason. A transition identifies its
@@ -88,7 +99,10 @@ The first upgraded capture re-reads existing rows even if an older cursor alread
 acknowledged their inserts. Sync the host that holds the original rows first,
 then the other peers. Compare `llewm work list --view open --limit 100` and
 `llewm work show task:ID` for the affected tasks. A peer without the original
-rows cannot reconstruct them from checkpoint text.
+rows cannot reconstruct them from checkpoint text. For predecessor backfill,
+compare root and tip counts with `llewm checkpoint task-lineage` on both peers.
+Keep the original databases until the counts agree. If a link conflicts, inspect
+both histories before retrying. Never infer links from timestamps or contexts.
 
 ## Privacy and bounds
 

@@ -75,6 +75,9 @@ func ImportDependencies(e Envelope) ([]ImportDependency, bool) {
 			v := d.transitions[e.RecordID]
 			exact("checkpoint_action", v.ActionID, 0)
 			exact("checkpoint", v.CheckpointID, 0)
+		case "checkpoint_predecessor":
+			exact("checkpoint", e.RecordID, 0)
+			exact("checkpoint", d.predecessors[e.RecordID].Parent, 0)
 		case "checkpoint_context":
 			for _, v := range d.contexts {
 				exact("checkpoint", v.CheckpointID, 0)

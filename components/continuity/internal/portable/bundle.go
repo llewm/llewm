@@ -64,6 +64,7 @@ var supportedRecordSchemas = map[string]int{
 	"lease_stamp":                  1,
 	"stale_write_resolution":       1,
 	"usage_session_summary":        1,
+	"checkpoint_predecessor":       1,
 	"checkpoint_context":           1,
 	"checkpoint_branches":          1,
 	"fork_resolution":              1,

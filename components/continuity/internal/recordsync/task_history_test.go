@@ -204,31 +204,61 @@ func TestTaskHistoryUpgradeInvalidatesAcknowledgedCursor(t *testing.T) {
 	if _, err := (checkpoint.Service{DB: db}).TransitionTask(ctx, checkpoint.TaskTransition{ProjectID: p, Operation: "start", TaskID: "existing", RequestKey: "old"}); err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal([]any{"capture-sqlite-v1", buildinfo.Current().GitCommit, p, a.Lineage})
-	err = a.store().transact(ctx, func(tx *sql.Tx) error {
-		stamp, err := a.store().stampWithin(ctx, tx, "ready")
-		if err != nil {
-			return err
+	// A v2 archive already has checkpoints, but no predecessor records.
+	service := checkpoint.Service{DB: db}
+	for _, cp := range []checkpoint.Checkpoint{
+		{ID: "first", ProjectID: p, TaskID: "existing", Task: "Test", NextAction: "Continue"},
+		{ID: "second", ProjectID: p, TaskID: "existing", Task: "Test", NextAction: "Continue", PredecessorCheckpointID: "first"},
+	} {
+		if _, err := service.Create(ctx, cp); err != nil {
+			t.Fatal(err)
 		}
-		cursor, err := database.SyncSnapshot(ctx, tx, p, Hash(string(body)))
-		if err != nil {
-			return err
-		}
-		ok, err := database.RememberSyncCursorWithin(ctx, tx, cursor, stamp.Epoch)
-		if err == nil && !ok {
-			t.Error("old cursor not saved")
-		}
-		return err
-	})
+	}
+	full, err := portable.EncodeMemoryExport(ctx, db, p)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, obj := range full.Envelopes {
+		if obj.Envelope.RecordType != "checkpoint_predecessor" && obj.Envelope.RecordType != "task_lineage_event" {
+			if _, err := a.Put(obj, "peer"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, version := range []string{"capture-sqlite-v1", "capture-sqlite-v2"} {
+		body, _ := json.Marshal([]any{version, buildinfo.Current().GitCommit, p, a.Lineage})
+		err = a.store().transact(ctx, func(tx *sql.Tx) error {
+			stamp, err := a.store().stampWithin(ctx, tx, "ready")
+			if err != nil {
+				return err
+			}
+			cursor, err := database.SyncSnapshot(ctx, tx, p, Hash(string(body)))
+			if err != nil {
+				return err
+			}
+			ok, err := database.RememberSyncCursorWithin(ctx, tx, cursor, stamp.Epoch)
+			if err == nil && !ok {
+				t.Error("old cursor not saved")
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	if reused, err := a.CaptureProject(ctx, db, p); err != nil || reused {
 		t.Fatalf("old capture reused: %t %v", reused, err)
 	}
 	objects, err := a.Objects(ctx, "peer", false)
-	if err != nil || len(objects) != 1 || objects[0].Envelope.RecordType != "task_lineage_event" {
-		t.Fatalf("expected one backfilled event, got %d: %v", len(objects), err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int{}
+	for _, obj := range objects {
+		counts[obj.Envelope.RecordType]++
+	}
+	if counts["task_lineage_event"] != 1 || counts["checkpoint_predecessor"] != 1 {
+		t.Fatalf("missing backfill: %v", counts)
 	}
 }
 

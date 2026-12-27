@@ -67,7 +67,7 @@ func TestCheckpointFamilyRoundTripsWithImmutableActionHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	counts := countSpecs(loaded.Records)
-	if counts["checkpoint"] != 3 || counts["checkpoint_action"] != 2 || counts["checkpoint_action_transition"] != 5 || counts["checkpoint_context"] != 3 || counts["checkpoint_branches"] != 1 || len(loaded.Records) != 14 {
+	if counts["checkpoint_predecessor"] != 2 || counts["checkpoint"] != 3 || counts["checkpoint_action"] != 2 || counts["checkpoint_action_transition"] != 5 || counts["checkpoint_context"] != 3 || counts["checkpoint_branches"] != 1 || len(loaded.Records) != 16 {
 		t.Fatalf("unexpected checkpoint family export counts: %#v", counts)
 	}
 	bundle, err := BuildBundle(BundleSpec{ExportID: "export:checkpoints", LineageID: lineage, SourceInstanceID: identity.InstanceID, CreatedAt: time.Date(2026, 9, 19, 6, 0, 0, 0, time.UTC), SourceDatabaseSchema: loaded.DatabaseSchema, SelectionProfile: "curated-v1", RedactionProfile: DefaultRedactionProfile(), Omissions: CuratedV1Omissions()}, loaded.Records)
@@ -89,11 +89,11 @@ func TestCheckpointFamilyRoundTripsWithImmutableActionHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan, err := PlanOperationalImport(targetCtx, targetDB, targetProject, bundle.ManifestBytes, bundle.RecordsBytes)
-	if err != nil || !plan.ApplyAllowed || plan.Counts[PlanAppend] != 14 || plan.WritesPerformed != 0 {
+	if err != nil || !plan.ApplyAllowed || plan.Counts[PlanAppend] != 16 || plan.WritesPerformed != 0 {
 		t.Fatalf("checkpoint plan mismatch: %#v err=%v", plan, err)
 	}
 	applied, err := ApplyOperationalImport(targetCtx, targetDB, targetProject, bundle.ManifestBytes, bundle.RecordsBytes, time.Date(2026, 9, 19, 6, 1, 0, 0, time.UTC))
-	if err != nil || applied.Receipt == nil || applied.Receipt.AppendedRecords != 14 || applied.Plan.WritesPerformed != 15 {
+	if err != nil || applied.Receipt == nil || applied.Receipt.AppendedRecords != 16 || applied.Plan.WritesPerformed != 17 {
 		t.Fatalf("checkpoint apply mismatch: %#v err=%v", applied, err)
 	}
 	for table, want := range map[string]int{"checkpoints": 3, "checkpoint_actions": 2, "checkpoint_action_transitions": 5, "checkpoint_branches": 1} {
@@ -106,7 +106,7 @@ func TestCheckpointFamilyRoundTripsWithImmutableActionHistory(t *testing.T) {
 		t.Fatalf("terminal action history changed after import: %#v err=%v", unresolved, err)
 	}
 	latest, err := (checkpoint.Service{DB: targetDB}).Latest(targetCtx, targetProject)
-	if err != nil || latest == nil || latest.ID != "checkpoint-terminal" || latest.ProjectID != targetProject || latest.Status != "completed" {
+	if err != nil || latest == nil || latest.ID != "checkpoint-terminal" || latest.ProjectID != targetProject || latest.PredecessorCheckpointID != "checkpoint-second" || latest.Status != "completed" {
 		t.Fatalf("recovered checkpoint mismatch: %#v err=%v", latest, err)
 	}
 	reloaded, err := LoadOperationalRecords(targetCtx, targetDB, targetProject)
@@ -121,7 +121,7 @@ func TestCheckpointFamilyRoundTripsWithImmutableActionHistory(t *testing.T) {
 		t.Fatal("checkpoint clone re-export changed semantic records")
 	}
 	replay, err := ApplyOperationalImport(targetCtx, targetDB, targetProject, bundle.ManifestBytes, bundle.RecordsBytes, time.Date(2026, 9, 19, 6, 3, 0, 0, time.UTC))
-	if err != nil || replay.Receipt == nil || replay.Receipt.AlreadyPresentRecords != 14 || replay.Plan.WritesPerformed != 1 {
+	if err != nil || replay.Receipt == nil || replay.Receipt.AlreadyPresentRecords != 16 || replay.Plan.WritesPerformed != 1 {
 		t.Fatalf("checkpoint replay mismatch: %#v err=%v", replay, err)
 	}
 }
@@ -232,5 +232,48 @@ func TestCheckpointPortablePayloadRejectsUnredactedSecret(t *testing.T) {
 	plan, err := PlanOperationalImport(ctx, db, projectID, bundle.ManifestBytes, bundle.RecordsBytes)
 	if err != nil || plan.ApplyAllowed || plan.Counts[PlanInvalid] != 1 || !strings.Contains(plan.Items[0].Reason, "not redacted") {
 		t.Fatalf("unredacted checkpoint was not rejected: %#v err=%v", plan, err)
+	}
+}
+
+func TestCheckpointPredecessorConflicts(t *testing.T) {
+	ctx, db, project := operationalProject(t, "predecessors")
+	service := checkpoint.Service{DB: db}
+	root, err := service.Create(ctx, checkpoint.Checkpoint{ID: "local", ProjectID: project, TaskID: "chain", Task: "Chain", NextAction: "Continue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for _, tc := range []struct {
+		name  string
+		links map[string]string
+		want  string
+	}{
+		{"native root", map[string]string{"local": "a"}, "conflicting"},
+		{"cross task", map[string]string{"a": "other"}, "conflicting"},
+		{"missing endpoint", map[string]string{"a": "missing"}, "endpoint"},
+		{"cycle", map[string]string{"a": "b", "b": "a"}, "cycle"},
+		{"offline fork", map[string]string{"a": "local", "b": "local"}, ""},
+		{"reverse order", map[string]string{"a": "b", "b": "local"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := decodedOperationalBundle{checkpoints: map[string]checkpoint.Checkpoint{}, predecessors: map[string]predecessorLink{}}
+			keys := map[string]struct{}{}
+			for id, task := range map[string]string{"a": "chain", "b": "chain", "other": "other"} {
+				d.checkpoints[id] = checkpoint.Checkpoint{ID: id, TaskID: task, CreatedAt: root.CreatedAt}
+				keys[identityKey("checkpoint", id, 0)] = struct{}{}
+			}
+			for id, parent := range tc.links {
+				d.predecessors[id] = predecessorLink{predecessorPayload{Parent: parent}, root.CreatedAt}
+				keys[identityKey("checkpoint_predecessor", id, 0)] = struct{}{}
+			}
+			err := validatePredecessors(ctx, tx, project, d, keys)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("want %q got %v", tc.want, err)
+			}
+		})
 	}
 }

@@ -270,7 +270,9 @@ func TestReadyArchiveSchemaUpgradeAuditsSQLiteBeforeMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	itemTrigger = strings.Replace(itemTrigger, ` OR old."child_plan_id" IS NOT new."child_plan_id"`, "", 1)
-	if _, err := db.Exec(`DROP TRIGGER history_sync_track_plan_items_update; DROP INDEX track_plan_child_lookup; ALTER TABLE track_plan_items DROP COLUMN child_plan_id; DROP TABLE redaction_projection_reviews; DROP TABLE worktree_head_observations; DROP TABLE commit_author_amendments; DELETE FROM schema_migrations WHERE version IN ('095_history_radix_writer.sql','096_commit_author_revocations.sql','097_commit_author_revalidation_pending.sql','098_commit_author_amendments.sql','099_worktree_head_observations.sql','100_drop_commit_author_repairs.sql','101_redaction_projection_reviews.sql','102_track_plan_children.sql'); UPDATE writer_floor SET mcp_api=137 WHERE singleton=1;` + itemTrigger); err != nil {
+	if _, err := db.Exec(`DROP TRIGGER checkpoints_one_local_continuation;
+ CREATE UNIQUE INDEX checkpoints_one_continuation_per_predecessor ON checkpoints(project_id,predecessor_checkpoint_id) WHERE predecessor_checkpoint_id IS NOT NULL;
+ DROP TRIGGER history_sync_track_plan_items_update; DROP INDEX track_plan_child_lookup; ALTER TABLE track_plan_items DROP COLUMN child_plan_id; DROP TABLE redaction_projection_reviews; DROP TABLE worktree_head_observations; DROP TABLE commit_author_amendments; DELETE FROM schema_migrations WHERE version IN ('095_history_radix_writer.sql','096_commit_author_revocations.sql','097_commit_author_revalidation_pending.sql','098_commit_author_amendments.sql','099_worktree_head_observations.sql','100_drop_commit_author_repairs.sql','101_redaction_projection_reviews.sql','102_track_plan_children.sql','103_checkpoint_predecessors.sql'); UPDATE writer_floor SET mcp_api=137 WHERE singleton=1;` + itemTrigger); err != nil {
 		db.Close()
 		t.Fatal(err)
 	}

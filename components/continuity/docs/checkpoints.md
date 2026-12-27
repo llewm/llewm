@@ -95,6 +95,14 @@ terminal lifecycle or a managed active lifecycle whose selected checkpoint alrea
 claims completion. These machine-observed structural findings do not infer intent,
 repair lineage, or redirect selection.
 
+History sync carries explicit predecessor links separately from checkpoint
+envelopes. Migration 103 replaces the single-child index with a local insert
+guard so two peers can import each other's offline branches. It leaves existing
+rows unchanged. Back up and migrate both peers before syncing. To restore
+links omitted by earlier versions, upgrade both peers
+and sync the source that still has the links first. See the
+[portable memory contract](portable-memory-contract.md#task-history).
+
 `work check` reports the same managed strict-predecessor anomalies. `fork list`
 follows recorded checkpoint contexts and excludes heads rejected by resolutions;
 checkpoints predating contexts are omitted. Legacy counts remain available in

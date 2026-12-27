@@ -38,7 +38,7 @@ func loadImportSelection(ctx context.Context, source queryer, project, root, lin
 			table = "topic_aliases"
 		case "topic_link":
 			table = "topic_links"
-		case "checkpoint":
+		case "checkpoint", "checkpoint_predecessor":
 			table = "checkpoints"
 		case "checkpoint_action":
 			table = "checkpoint_actions"
