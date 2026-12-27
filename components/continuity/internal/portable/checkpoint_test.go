@@ -247,12 +247,47 @@ func TestCheckpointPredecessorConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
+	// Legacy imports could predate envelope retention and be retained on
+	// export, with or without a separately observed context.
+	for _, id := range []string{"local", "legacy", "based", "keyed"} {
+		cp := root
+		cp.ID = id
+		if id != "local" {
+			raw, err := encodeImportedCheckpoint(cp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(`INSERT INTO checkpoints(id,project_id,task_id,task_title,status,summary,next_action,payload_json,created_at,request_key) VALUES(?,?,?,?,?,?,?,?,?,CASE WHEN ?='keyed' THEN 'local-request' END)`, id, project, cp.TaskID, cp.Task, cp.Status, cp.Summary, cp.NextAction, raw, cp.CreatedAt.Format(time.RFC3339Nano), id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if id == "based" {
+			if _, err := tx.Exec(`INSERT INTO checkpoint_contexts VALUES(?,?,'local','[]','machine_observed',?,1)`, project, id, cp.CreatedAt.Format(time.RFC3339Nano)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		spec, err := checkpointSpec("lineage:cccccccccccccccccccccccccccccccc", project, "/source", cp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		obj, err := EncodeEnvelope(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := retainEnvelope(ctx, tx, project, "export", obj); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, tc := range []struct {
 		name  string
 		links map[string]string
 		want  string
 	}{
 		{"native root", map[string]string{"local": "a"}, "conflicting"},
+		{"pre-context copy", map[string]string{"legacy": "local"}, ""},
+		{"matching base", map[string]string{"based": "local"}, ""},
+		{"different base", map[string]string{"based": "a"}, "conflicting"},
+		{"local request", map[string]string{"keyed": "a"}, "conflicting"},
 		{"cross task", map[string]string{"a": "other"}, "conflicting"},
 		{"missing endpoint", map[string]string{"a": "missing"}, "endpoint"},
 		{"cycle", map[string]string{"a": "b", "b": "a"}, "cycle"},

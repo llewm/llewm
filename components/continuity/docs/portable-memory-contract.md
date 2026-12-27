@@ -69,8 +69,10 @@ Format 3 includes these schema-1 task history records.
   predecessor ID. Its timestamp is the child's creation time. Both checkpoint
   records are dependencies. An upgraded source exports existing links without
   changing any checkpoint envelope or hash. Import fills only an absent link
-  on a newly or previously imported checkpoint, in both the database column
-  and local JSON. Native roots are protected. Cross-task links, cycles,
+  in both the database column and local JSON. Some older copies were first
+  retained on export. For these, a local request key or a recorded context
+  with a different or absent base blocks backfill. Pre-context copies require
+  an explicit link from the shared history too. Cross-task links, cycles,
   and conflicting parents block the transaction. Schema 103 permits imported
   siblings so independent offline continuations remain available for fork
   resolution. Local inserts still enforce one continuation per predecessor.

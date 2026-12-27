@@ -43,7 +43,7 @@ func validatePredecessors(ctx context.Context, tx *sql.Tx, project string, d dec
 	type node struct {
 		task, parent string
 		at           time.Time
-		imported     bool
+		eligible     bool
 	}
 	nodes := map[string]node{}
 	lookup := func(id string) (node, error) {
@@ -53,12 +53,19 @@ func validatePredecessors(ctx context.Context, tx *sql.Tx, project string, d dec
 		var n node
 		if _, newRow := keys[identityKey("checkpoint", id, 0)]; newRow {
 			cp := d.checkpoints[id]
-			n = node{task: cp.TaskID, at: cp.CreatedAt, imported: true}
+			n = node{task: cp.TaskID, at: cp.CreatedAt, eligible: true}
 		} else {
 			var created string
+			// Retention records the first encoding on this device. Pre-retention
+			// imports may have been encoded on export. Protect local retry keys
+			// and recorded roots. Context alone never supplies a missing edge.
 			err := tx.QueryRowContext(ctx, `SELECT COALESCE(task_id,''),COALESCE(predecessor_checkpoint_id,''),created_at,
- EXISTS(SELECT 1 FROM portable_envelopes WHERE project_id=c.project_id AND record_type='checkpoint' AND record_id=c.id AND record_revision=0 AND origin='import')
- FROM checkpoints c WHERE project_id=? AND id=?`, project, id).Scan(&n.task, &n.parent, &created, &n.imported)
+ EXISTS(SELECT 1 FROM portable_envelopes e
+        WHERE e.project_id=c.project_id AND e.record_type='checkpoint' AND e.record_id=c.id AND e.record_revision=0
+        AND (e.origin='import' OR (c.request_key IS NULL AND NOT EXISTS (
+          SELECT 1 FROM checkpoint_contexts x WHERE x.project_id=c.project_id AND x.checkpoint_id=c.id
+          AND x.based_on_checkpoint_id IS NOT ?1))))
+ FROM checkpoints c WHERE project_id=?2 AND id=?3`, d.predecessors[id].Parent, project, id).Scan(&n.task, &n.parent, &created, &n.eligible)
 			if err != nil {
 				return n, fmt.Errorf("checkpoint predecessor endpoint %q: %w", id, err)
 			}
@@ -84,7 +91,7 @@ func validatePredecessors(ctx context.Context, tx *sql.Tx, project string, d dec
 		if err != nil {
 			return err
 		}
-		if !child.imported || child.parent != "" || child.task == "" || child.task != parent.task || !child.at.Equal(link.at) {
+		if !child.eligible || child.parent != "" || child.task == "" || child.task != parent.task || !child.at.Equal(link.at) {
 			return fmt.Errorf("invalid or conflicting predecessor for checkpoint %q", id)
 		}
 		children = append(children, id)
