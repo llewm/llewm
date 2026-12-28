@@ -180,6 +180,9 @@ per-plan `lease_claims` keyed by plan ID. A zero child revision creates a plan.
 A positive revision attaches an existing one. Existing child status is retained.
 Set `status: "completed"` to create an archive child for finished items.
 
+See [intent bindings and reviewed redirects](intent-lifecycle.md#review-a-transfer-or-replacement)
+for linking outcomes, replacement and completion in another plan.
+
 Moved items retain IDs, completion, evidence and a reference to their original
 revision. Existing revisions remain available via `show PLAN --revision N`.
 Dependencies within a child remain item-specific. Dependencies across the split

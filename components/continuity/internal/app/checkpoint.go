@@ -3,6 +3,7 @@ package app
 import (
 	"github.com/llewm/llewm/components/continuity/internal/adoption"
 	"github.com/llewm/llewm/components/continuity/internal/config"
+	"github.com/llewm/llewm/components/continuity/internal/intent"
 
 	"context"
 	"database/sql"
@@ -30,17 +31,34 @@ func (a *App) Fence(scopeKind, scopeID string, claim lease.Claim) lease.Fence {
 // value.Fence.Claim, refusing it when the plan's scope requires a lease the
 // claim does not hold.
 func (a *App) AppendPlan(ctx context.Context, value trackplan.Plan) (trackplan.Plan, error) {
+	return a.AppendPlanWithIntents(ctx, value, nil)
+}
+
+func (a *App) AppendPlanWithIntents(ctx context.Context, value trackplan.Plan, b *intent.Binding) (trackplan.Plan, error) {
+	if b != nil {
+		if value.ProjectID != a.ProjectID || value.BaseRevision < 0 || (value.Revision != 0 && value.Revision != value.BaseRevision+1) {
+			return trackplan.Plan{}, fmt.Errorf("expected project and exact plan base_revision")
+		}
+		value.Revision = value.BaseRevision + 1
+	}
 	value.Fence = a.Fence("track_plan", value.ID, value.Fence.Claim)
 	tx, err := a.TrackPlans.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return trackplan.Plan{}, err
 	}
 	defer tx.Rollback()
+	pending, err := b.PrepareTx(ctx, tx, a.ProjectID)
+	if err != nil {
+		return trackplan.Plan{}, err
+	}
 	created, err := a.TrackPlans.AppendPlanTx(ctx, tx, value)
 	if err != nil {
 		return trackplan.Plan{}, err
 	}
 	if err := a.bindPlanTx(ctx, tx, created); err != nil {
+		return trackplan.Plan{}, err
+	}
+	if err := pending.LinkTx(ctx, tx, a.ProjectID, fmt.Sprintf("plan:%s@%d", created.ID, created.Revision)); err != nil {
 		return trackplan.Plan{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -160,7 +178,7 @@ func (a *App) ApplyCheckpointRecovery(ctx context.Context, id string) (checkpoin
 	if err != nil {
 		return checkpoint.CreateResult{}, err
 	}
-	created, err := a.saveCheckpointWithReconciliation(ctx, envelope.Candidate, envelope.Reconciliation, false)
+	created, err := a.saveCheckpointWithReconciliation(ctx, envelope.Candidate, envelope.Reconciliation, false, nil)
 	if err != nil {
 		return checkpoint.CreateResult{}, err
 	}
@@ -192,14 +210,21 @@ func (a *App) CheckWriter(ctx context.Context) error {
 // SaveCheckpointWithReconciliation validates the exact prospective bootstrap and
 // action lifecycle result before persisting both atomically.
 func (a *App) SaveCheckpointWithReconciliation(ctx context.Context, candidate checkpoint.Checkpoint, reconciliation checkpoint.ActionReconciliation) (checkpoint.CreateResult, error) {
-	return a.saveCheckpointWithReconciliation(ctx, candidate, reconciliation, true)
+	return a.saveCheckpointWithReconciliation(ctx, candidate, reconciliation, true, nil)
+}
+
+func (a *App) SaveCheckpointWithIntents(ctx context.Context, candidate checkpoint.Checkpoint, reconciliation checkpoint.ActionReconciliation, b *intent.Binding) (checkpoint.CreateResult, error) {
+	if b != nil && candidate.RequestKey != "" {
+		return checkpoint.CreateResult{}, fmt.Errorf("request keys do not cover intent bindings")
+	}
+	return a.saveCheckpointWithReconciliation(ctx, candidate, reconciliation, true, b)
 }
 
 // saveCheckpointWithReconciliation optionally refreshes the saving session's
 // ephemeral coordination state. Recovery applies a checkpoint attributed to a
 // process that was explicitly restarted, so it must not revive that historical
 // session's presence or renew its advisory task lease.
-func (a *App) saveCheckpointWithReconciliation(ctx context.Context, candidate checkpoint.Checkpoint, reconciliation checkpoint.ActionReconciliation, coordinateSession bool) (checkpoint.CreateResult, error) {
+func (a *App) saveCheckpointWithReconciliation(ctx context.Context, candidate checkpoint.Checkpoint, reconciliation checkpoint.ActionReconciliation, coordinateSession bool, b *intent.Binding) (checkpoint.CreateResult, error) {
 	if err := a.CheckWriter(ctx); err != nil {
 		return checkpoint.CreateResult{}, err
 	}
@@ -221,7 +246,7 @@ func (a *App) saveCheckpointWithReconciliation(ctx context.Context, candidate ch
 	if !readiness.Ready {
 		return checkpoint.CreateResult{}, fmt.Errorf("checkpoint %s", readiness.BudgetError)
 	}
-	created, err := a.createBoundCheckpoint(ctx, candidate, reconciliation)
+	created, err := a.createBoundCheckpoint(ctx, candidate, reconciliation, b)
 	if err == nil {
 		created.ScopeNotice = readiness.ScopeNotice
 	}
@@ -251,17 +276,24 @@ func (a *App) saveCheckpointWithReconciliation(ctx context.Context, candidate ch
 // createBoundCheckpoint commits the checkpoint, actions and pending explicit
 // plan bindings together, with the session's commit retasks. A binding failure
 // leaves all of them unchanged.
-func (a *App) createBoundCheckpoint(ctx context.Context, candidate checkpoint.Checkpoint, reconciliation checkpoint.ActionReconciliation) (checkpoint.CreateResult, error) {
+func (a *App) createBoundCheckpoint(ctx context.Context, candidate checkpoint.Checkpoint, reconciliation checkpoint.ActionReconciliation, b *intent.Binding) (checkpoint.CreateResult, error) {
 	tx, err := a.Checkpoints.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return checkpoint.CreateResult{}, err
 	}
 	defer tx.Rollback()
+	pending, err := b.PrepareTx(ctx, tx, a.ProjectID)
+	if err != nil {
+		return checkpoint.CreateResult{}, err
+	}
 	created, err := checkpoint.CreateWithReconciliationTx(ctx, tx, candidate, reconciliation)
 	if err != nil {
 		return checkpoint.CreateResult{}, err
 	}
 	if err := a.Roadmap.BindPlannedTaskTx(ctx, tx, created.Checkpoint.ProjectID, created.Checkpoint.TaskID); err != nil {
+		return checkpoint.CreateResult{}, err
+	}
+	if err := pending.LinkTx(ctx, tx, a.ProjectID, "task:"+created.Checkpoint.TaskID+"@"+created.Checkpoint.ID); err != nil {
 		return checkpoint.CreateResult{}, err
 	}
 	retaskSessionCommitsTx(ctx, tx, created.Checkpoint)

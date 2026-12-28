@@ -74,7 +74,7 @@ func Validate(e Event) error {
 			return fmt.Errorf("intent requires clean actor, outcome and reason (each up to 4096 bytes)")
 		}
 	}
-	if e.SourceRef != "" && (!reference.MatchString(e.SourceRef) || redact.String(e.SourceRef) != e.SourceRef) {
+	if e.SourceRef != "" && ((!reference.MatchString(e.SourceRef) && !workAddress.MatchString(e.SourceRef)) || redact.String(e.SourceRef) != e.SourceRef) {
 		return fmt.Errorf("invalid intent source reference")
 	}
 	if !slices.Contains([]string{"captured", "adopted", "deferred", "fulfilled", "dropped"}, e.State) {
@@ -89,6 +89,9 @@ func Validate(e Event) error {
 		}
 	} else if e.Chosen != "" {
 		return fmt.Errorf("a choice requires multiple heads")
+	}
+	if workAddress.MatchString(e.SourceRef) && e.State != "adopted" {
+		return fmt.Errorf("only adopted outcomes can bind work")
 	}
 	if e.State == "fulfilled" && e.SourceRef == "" {
 		return fmt.Errorf("fulfillment requires an evidence reference")
@@ -134,7 +137,11 @@ func CheckParents(e Event, lookup func(string) (Event, error)) error {
 		if p.Origin != e.Origin {
 			return fmt.Errorf("intent origin changed")
 		}
-		if len(e.Parents) == 1 && !transition(p.State, e.State) {
+		if len(e.Parents) == 1 && workAddress.MatchString(e.SourceRef) {
+			if p.State != "adopted" {
+				return fmt.Errorf("binding requires an adopted parent")
+			}
+		} else if len(e.Parents) == 1 && !transition(p.State, e.State) {
 			return fmt.Errorf("invalid intent transition %s to %s", p.State, e.State)
 		}
 		if id == e.Chosen && (e.State != p.State || e.SourceRef != p.SourceRef) {
@@ -174,6 +181,20 @@ func (s Service) Append(ctx context.Context, project string, e Event) (Event, er
 		return Event{}, err
 	}
 	defer tx.Rollback()
+	if workAddress.MatchString(e.SourceRef) {
+		return Event{}, fmt.Errorf("bind through a plan or checkpoint write")
+	}
+	e, err = appendTx(ctx, tx, project, e)
+	if err != nil {
+		return Event{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Event{}, err
+	}
+	return e, nil
+}
+
+func appendTx(ctx context.Context, tx *sql.Tx, project string, e Event) (Event, error) {
 	e.ID = activity.NewID()
 	e.RecordedAt = time.Now().UTC()
 	e.Actor = strings.TrimSpace(redact.String(e.Actor))
@@ -207,9 +228,6 @@ func (s Service) Append(ctx context.Context, project string, e Event) (Event, er
 		}
 	}
 	if err := Insert(ctx, tx, project, e); err != nil {
-		return Event{}, err
-	}
-	if err := tx.Commit(); err != nil {
 		return Event{}, err
 	}
 	return e, nil
@@ -271,7 +289,7 @@ func (s Service) List(ctx context.Context, project, source string) ([]Event, err
 	query := "SELECT " + Columns + " FROM intent_events WHERE project_id=? AND origin=id"
 	args := []any{project}
 	if source != "" {
-		if !reference.MatchString(source) {
+		if !reference.MatchString(source) && !workAddress.MatchString(source) {
 			return nil, fmt.Errorf("invalid intent source reference")
 		}
 		query += ` AND id IN (SELECT origin FROM intent_events WHERE project_id=? AND source_ref<>'' AND source_ref=?)`

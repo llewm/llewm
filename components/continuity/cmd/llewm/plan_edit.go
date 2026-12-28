@@ -112,11 +112,11 @@ func planTraceCommand() *cobra.Command {
 	return cmd
 }
 
-func planSplitCommand() *cobra.Command {
+func reviewedPlanCommand(name, short string) *cobra.Command {
 	var file, reviewer string
 	var apply bool
-	cmd := &cobra.Command{Use: "split", Short: "Preview a revision-pinned group of child-plan moves; apply one reviewed group atomically", Args: cobra.NoArgs}
-	cmd.Flags().StringVar(&file, "file", "", "split proposal JSON")
+	cmd := &cobra.Command{Use: name, Short: short, Args: cobra.NoArgs}
+	cmd.Flags().StringVar(&file, "file", "", name+" proposal JSON")
 	cmd.Flags().StringVar(&reviewer, "reviewer", "", "reviewing human (required to apply)")
 	cmd.Flags().BoolVar(&apply, "apply", false, "apply the reviewed proposal")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
@@ -132,20 +132,35 @@ func planSplitCommand() *cobra.Command {
 			defer f.Close()
 			input = f
 		}
-		var spec struct {
+		var split struct {
 			app.PlanSplit
 			Claims map[string]lease.Claim `json:"lease_claims,omitempty"`
 		}
+		var redirect struct {
+			app.PlanRedirect
+			Claims map[string]lease.Claim `json:"lease_claims,omitempty"`
+		}
+		var spec any = &split
+		if name == "redirect" {
+			spec = &redirect
+		}
 		dec := json.NewDecoder(input)
 		dec.DisallowUnknownFields()
-		if err := dec.Decode(&spec); err != nil {
+		if err := dec.Decode(spec); err != nil {
 			return err
 		}
 		if err := dec.Decode(&struct{}{}); err != io.EOF {
-			return fmt.Errorf("expected one split proposal")
+			return fmt.Errorf("expected one %s proposal", name)
 		}
 		return withApp(cmd, func(a *app.App) error {
-			plans, err := a.SplitPlan(cmd.Context(), spec.PlanSplit, reviewer, apply, spec.Claims)
+			if name == "redirect" {
+				plan, err := a.RedirectPlan(cmd.Context(), redirect.PlanRedirect, reviewer, apply, redirect.Claims)
+				if err != nil {
+					return err
+				}
+				return writeJSON(cmd.OutOrStdout(), plan)
+			}
+			plans, err := a.SplitPlan(cmd.Context(), split.PlanSplit, reviewer, apply, split.Claims)
 			if err != nil {
 				return err
 			}

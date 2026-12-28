@@ -71,7 +71,13 @@ informational. The importer checks state transitions, preserves offline
 siblings, and rejects changed content for an existing event identity.
 No implicit changes to other record families follow from a disposition.
 
-Upgrade all participating installations before publishing intent events.
+A binding uses an adopted-to-adopted event with a reserved source address
+`plan:ID@REVISION` or `task:ID@CHECKPOINT`. Parent edges order these events.
+Work addresses allow historical lookup even when a selection omits the
+referenced work. They do not establish its existence on the receiving peer.
+Earlier schema 104 builds reject these new assertions during validation.
+Upgrade all participating installations before publishing intent events,
+including new bindings. Keep older clients away from enriched history.
 An older binary can encounter unsupported records. Follow the
 [database upgrade steps](installation.md) and retain the verified
 pre-upgrade backup and matching binary. To recover, pause writers and sync,

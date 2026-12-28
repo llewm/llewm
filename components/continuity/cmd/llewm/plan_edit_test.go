@@ -60,3 +60,26 @@ func TestCLIEditAndTrace(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestCLIIntentRedirect(t *testing.T) {
+	testProject(t)
+	runCLI(t, "", "init")
+	p := trackplan.Plan{ID: "reading", RoadmapNodeID: "reading", Creator: "reviewer", Title: "Reading", Summary: "Select a book", Status: "active", Items: []trackplan.Item{{ID: "pick", Title: "Select", Position: 1, Status: "pending"}}}
+	runCLI(t, "", "track-plan", "record", "--file", writeJSONFile(t, p), "--adopt-outcome", "Read together", "--intent-actor", "reviewer", "--intent-reason", "Choose a book")
+	p.ID = "library"
+	runCLI(t, "", "track-plan", "record", "--file", writeJSONFile(t, p))
+	var roots []struct{ ID string }
+	if err := json.Unmarshal([]byte(runCLI(t, "", "work", "intent", "list", "--source", "plan:reading@1")), &roots); err != nil || len(roots) != 1 {
+		t.Fatal(roots, err)
+	}
+	var h struct{ Heads []string }
+	if err := json.Unmarshal([]byte(runCLI(t, "", "work", "intent", "show", roots[0].ID)), &h); err != nil || len(h.Heads) != 1 {
+		t.Fatal(h, err)
+	}
+	spec := fmt.Sprintf(`{"kind":"replace","from":{"plan":"reading","revision":1,"item":"pick"},"to":{"plan":"library","revision":1,"item":"pick"},"intents":{"heads":[%q],"actor":"reviewer","reason":"Library owns selection"}}`, h.Heads[0])
+	runCLI(t, spec, "track-plan", "redirect", "--file", "-")
+	got := runCLI(t, spec, "track-plan", "redirect", "--file", "-", "--apply", "--reviewer", "reviewer")
+	if !strings.Contains(got, "plan:library@1/pick") || !strings.Contains(got, "superseded") {
+		t.Fatal(got)
+	}
+}

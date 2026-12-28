@@ -782,6 +782,7 @@ func joinCanonicalReferences(kind string, ids []string) string {
 }
 
 func trackPlanCommand() *cobra.Command {
+	var binding intentFlags
 	parent := &cobra.Command{Use: "track-plan", Short: "Persist, inspect, and resume versioned track plans"}
 	var path, reviewStatus, reviewer string
 	var claim func() lease.Claim
@@ -793,6 +794,9 @@ item finished); --creator names the reviewing human.`, Args: cobra.MaximumNArgs(
 			return errors.New("give exactly one of --file and a plan ID to review")
 		}
 		if len(args) == 1 {
+			if binding.value() != nil {
+				return errors.New("intent binding requires --file")
+			}
 			if reviewer == "" {
 				return errors.New("--creator is required to record a review")
 			}
@@ -816,7 +820,7 @@ item finished); --creator names the reviewing human.`, Args: cobra.MaximumNArgs(
 			captureDefinition(cmd, value)
 			value.ProjectID = application.ProjectID
 			value.Fence.Claim = claim()
-			created, err := application.AppendPlan(cmd.Context(), value)
+			created, err := application.AppendPlanWithIntents(cmd.Context(), value, binding.value())
 			if err != nil {
 				return err
 			}
@@ -826,6 +830,7 @@ item finished); --creator names the reviewing human.`, Args: cobra.MaximumNArgs(
 			return writeJSON(cmd.OutOrStdout(), created)
 		})
 	}}
+	binding.register(record)
 	record.Flags().StringVar(&path, "file", "", "JSON plan definition")
 	record.Flags().StringVar(&reviewStatus, "status", "accepted", "review: accepted, active, or completed")
 	record.Flags().StringVar(&reviewer, "creator", "", "review: reviewing human identity")
@@ -977,7 +982,7 @@ item finished); --creator names the reviewing human.`, Args: cobra.MaximumNArgs(
 	check.Flags().StringVar(&checkPath, "path", trackplan.CurrentPlanProjectionPath, "project-relative projection file to check")
 	check.Flags().StringVar(&checkOutput, "output", "text", "text or json")
 
-	parent.AddCommand(record, show, check, planProgressCommand(), planSplitCommand(), planEditCommand(), planTraceCommand())
+	parent.AddCommand(record, show, check, planProgressCommand(), reviewedPlanCommand("split", "Preview or apply a revision-pinned group of child-plan moves"), reviewedPlanCommand("redirect", "Review replacement or completion of a leaf in another plan"), planEditCommand(), planTraceCommand())
 	var policyNode string
 	policy := &cobra.Command{Use: "policy", Short: "Read effective planning delegation for a track", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		return withApp(cmd, func(application *app.App) error {
@@ -1849,6 +1854,7 @@ func checkpointCommand() *cobra.Command {
 	var completed, changes, verified, evidenceRefs, carryForwardActionIDs []string
 	var dryRun, resumeAfterRestart bool
 	var claim func() lease.Claim
+	var binding intentFlags
 	create := &cobra.Command{
 		Use:   "create",
 		Short: "Create a structured checkpoint, or with --dry-run compile it against the startup budget without saving",
@@ -1887,6 +1893,9 @@ func checkpointCommand() *cobra.Command {
 					}
 				}
 				if dryRun {
+					if binding.value() != nil {
+						return errors.New("checkpoint preflight does not validate intent bindings")
+					}
 					result, err := application.Bootstrap.PreflightWithReconciliation(cmd.Context(), application.ProjectID, application.Root, application.Config.Project.Name, value, reconciliation)
 					if err != nil {
 						return err
@@ -1903,7 +1912,7 @@ func checkpointCommand() *cobra.Command {
 					_, err = fmt.Fprintln(cmd.OutOrStdout(), result.Disclaimer)
 					return err
 				}
-				created, err := application.SaveCheckpointWithReconciliation(cmd.Context(), value, reconciliation)
+				created, err := application.SaveCheckpointWithIntents(cmd.Context(), value, reconciliation, binding.value())
 				if err == nil {
 					var receipt app.CheckpointReceipt
 					if format == "json" || resumeAfterRestart {
@@ -1945,6 +1954,7 @@ func checkpointCommand() *cobra.Command {
 			})
 		},
 	}
+	binding.register(create)
 	create.Flags().StringVar(&task, "task", "", "current task title")
 	create.Flags().StringVar(&taskID, "task-id", "", "stable task identifier")
 	create.Flags().StringVar(&predecessorCheckpointID, "predecessor-checkpoint", "", "exact current task-tip checkpoint for strict continuation")

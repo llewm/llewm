@@ -28,3 +28,20 @@ func TestDurableIntentCommands(t *testing.T) {
 		t.Fatal(raw, err)
 	}
 }
+
+func TestDirectIntentTask(t *testing.T) {
+	testProject(t)
+	runCLI(t, "", "init")
+	raw := runCLI(t, "", "checkpoint", "create", "--task", "Pick", "--task-id", "picker", "--summary", "Working", "--next", "Read", "--adopt-outcome", "Choose book", "--intent-actor", "operator", "--intent-reason", "Selection", "--output", "json")
+	var receipt struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(raw), &receipt); err != nil || receipt.ID == "" {
+		t.Fatal(raw, err)
+	}
+	raw = runCLI(t, "", "work", "intent", "list", "--source", "task:picker@"+receipt.ID)
+	var found []intent.Event
+	if err := json.Unmarshal([]byte(raw), &found); err != nil || len(found) != 1 || found[0].Outcome != "Choose book" {
+		t.Fatal(raw, err)
+	}
+}

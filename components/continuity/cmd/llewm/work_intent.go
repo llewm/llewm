@@ -70,3 +70,26 @@ func workIntentCommand() *cobra.Command {
 	}
 	return root
 }
+
+type intentFlags struct {
+	binding intent.Binding
+	cmd     *cobra.Command
+}
+
+func (f *intentFlags) register(cmd *cobra.Command) {
+	f.cmd = cmd
+	flags := cmd.Flags()
+	flags.StringArrayVar(&f.binding.Heads, "intent-head", nil, "bind an adopted current head (repeat for distinct outcomes)")
+	flags.StringVar(&f.binding.Outcome, "adopt-outcome", "", "capture, adopt and bind a new outcome")
+	flags.StringVar(&f.binding.Actor, "intent-actor", "", "who authorized the binding")
+	flags.StringVar(&f.binding.Reason, "intent-reason", "", "why this work serves the outcome")
+}
+
+func (f *intentFlags) value() *intent.Binding {
+	for _, name := range []string{"intent-head", "adopt-outcome", "intent-actor", "intent-reason"} {
+		if f.cmd.Flags().Changed(name) {
+			return &f.binding
+		}
+	}
+	return nil
+}

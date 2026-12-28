@@ -2,9 +2,12 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
+	"strings"
 
+	"github.com/llewm/llewm/components/continuity/internal/intent"
 	"github.com/llewm/llewm/components/continuity/internal/lease"
 	"github.com/llewm/llewm/components/continuity/internal/trackplan"
 )
@@ -12,9 +15,10 @@ import (
 // PlanSplit is one reviewable set of moves and attachments. Each existing plan
 // is pinned, including children which only gain a parent link.
 type PlanSplit struct {
-	Parent       string       `json:"parent"`
-	BaseRevision int          `json:"base_revision"`
-	Children     []SplitChild `json:"children"`
+	Intents      *intent.Binding `json:"intents,omitempty"`
+	Parent       string          `json:"parent"`
+	BaseRevision int             `json:"base_revision"`
+	Children     []SplitChild    `json:"children"`
 }
 type SplitChild struct {
 	Item         string   `json:"parent_item"`
@@ -33,27 +37,11 @@ func (a *App) SplitPlan(ctx context.Context, spec PlanSplit, reviewer string, ap
 		return nil, err
 	}
 	defer tx.Rollback()
-	load := func(id string, rev int) (*trackplan.Plan, error) {
-		p, err := a.TrackPlans.EffectivePlanTx(ctx, tx, a.ProjectID, id)
-		if err != nil {
-			return nil, err
-		}
-		if p == nil {
-			if rev == 0 {
-				return nil, nil
-			}
-			return nil, fmt.Errorf("missing plan %s", id)
-		}
-		var latest int
-		if err := tx.QueryRowContext(ctx, "SELECT MAX(revision) FROM track_plan_revisions WHERE project_id=? AND id=?", a.ProjectID, p.ID).Scan(&latest); err != nil {
-			return nil, err
-		}
-		if p.ID != id || latest != rev || p.Revision != rev || p.Status == "proposed" || p.Status == "superseded" {
-			return nil, fmt.Errorf("plan %s needs the exact latest operative revision", id)
-		}
-		return p, nil
+	pending, err := spec.Intents.PrepareTx(ctx, tx, a.ProjectID)
+	if err != nil {
+		return nil, err
 	}
-	parent, err := load(spec.Parent, spec.BaseRevision)
+	parent, err := a.pinnedPlanTx(ctx, tx, spec.Parent, spec.BaseRevision)
 	if err != nil {
 		return nil, err
 	}
@@ -85,15 +73,8 @@ func (a *App) SplitPlan(ctx context.Context, spec PlanSplit, reviewer string, ap
 	}
 	result := []trackplan.Plan{}
 	save := func(p trackplan.Plan) error {
-		p.BaseRevision, p.Revision = p.Revision, 0
-		p.Model, p.Creator = "", reviewer
-		p.ReviewedChanges = true
-		p.Fence = a.Fence("track_plan", p.ID, claims[p.ID])
-		v, err := a.TrackPlans.AppendPlanTx(ctx, tx, p)
+		v, err := a.saveReviewedPlanTx(ctx, tx, p, reviewer, claims, pending)
 		if err != nil {
-			return err
-		}
-		if err := a.bindPlanTx(ctx, tx, v); err != nil {
 			return err
 		}
 		result = append(result, v)
@@ -101,7 +82,7 @@ func (a *App) SplitPlan(ctx context.Context, spec PlanSplit, reviewer string, ap
 	}
 	extraDeps := map[string][]string{}
 	for _, c := range spec.Children {
-		child, err := load(c.Plan, c.BaseRevision)
+		child, err := a.pinnedPlanTx(ctx, tx, c.Plan, c.BaseRevision)
 		if err != nil {
 			return nil, err
 		}
@@ -191,6 +172,135 @@ func (a *App) SplitPlan(ctx context.Context, spec PlanSplit, reviewer string, ap
 	if apply {
 		if err := tx.Commit(); err != nil {
 			return nil, err
+		}
+	}
+	return result, nil
+}
+
+func (a *App) pinnedPlanTx(ctx context.Context, tx *sql.Tx, id string, rev int) (*trackplan.Plan, error) {
+	p, err := a.TrackPlans.EffectivePlanTx(ctx, tx, a.ProjectID, id)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		if rev == 0 {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("missing plan %s", id)
+	}
+	var latest int
+	if err := tx.QueryRowContext(ctx, "SELECT MAX(revision) FROM track_plan_revisions WHERE project_id=? AND id=?", a.ProjectID, p.ID).Scan(&latest); err != nil {
+		return nil, err
+	}
+	if p.ID != id || latest != rev || p.Revision != rev || p.Status == "proposed" || p.Status == "superseded" {
+		return nil, fmt.Errorf("plan %s needs the exact latest operative revision", id)
+	}
+	return p, nil
+}
+
+func (a *App) saveReviewedPlanTx(ctx context.Context, tx *sql.Tx, p trackplan.Plan, reviewer string, claims map[string]lease.Claim, pending *intent.Pending) (trackplan.Plan, error) {
+	p.BaseRevision, p.Revision = p.Revision, 0
+	p.Model, p.Creator = "", reviewer
+	p.ReviewedChanges = true
+	p.Fence = a.Fence("track_plan", p.ID, claims[p.ID])
+	v, err := a.TrackPlans.AppendPlanTx(ctx, tx, p)
+	if err != nil {
+		return trackplan.Plan{}, err
+	}
+	if err := a.bindPlanTx(ctx, tx, v); err != nil {
+		return trackplan.Plan{}, err
+	}
+	if err := pending.LinkTx(ctx, tx, a.ProjectID, fmt.Sprintf("plan:%s@%d", v.ID, v.Revision)); err != nil {
+		return trackplan.Plan{}, err
+	}
+	return v, nil
+}
+
+// PlanRedirect only retires a whole leaf. Split partial scope first so
+// the remainder remains independently actionable.
+type PlanRedirect struct {
+	Intents  intent.Binding    `json:"intents"`
+	From     trackplan.Address `json:"from"`
+	To       trackplan.Address `json:"to"`
+	Kind     string            `json:"kind"`
+	Evidence string            `json:"evidence,omitempty"`
+}
+
+func (a *App) RedirectPlan(ctx context.Context, spec PlanRedirect, reviewer string, apply bool, claims map[string]lease.Claim) (trackplan.Plan, error) {
+	var zero trackplan.Plan
+	from, to := spec.From, spec.To
+	if strings.TrimSpace(reviewer) == "" || from.Revision < 1 || to.Revision < 1 || from.Plan == to.Plan || len(spec.Intents.Heads) == 0 {
+		return zero, fmt.Errorf("redirect requires a reviewer, adopted heads and two distinct pinned plans")
+	}
+	for _, addr := range []trackplan.Address{from, to} {
+		if addr.Plan == "" || addr.Item == "" || strings.ContainsAny(addr.Plan+addr.Item, "@/") {
+			return zero, fmt.Errorf("invalid plan item address")
+		}
+	}
+	tx, err := a.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return zero, err
+	}
+	defer tx.Rollback()
+	pending, err := spec.Intents.PrepareTx(ctx, tx, a.ProjectID)
+	if err != nil {
+		return zero, err
+	}
+	src, err := a.pinnedPlanTx(ctx, tx, from.Plan, from.Revision)
+	if err != nil {
+		return zero, err
+	}
+	dst, err := a.pinnedPlanTx(ctx, tx, to.Plan, to.Revision)
+	if err != nil {
+		return zero, err
+	}
+	target, ok := dst.Item(to.Item)
+	if !ok || target.Status == "superseded" || target.ChildPlanID != "" || slices.ContainsFunc(dst.Items, func(x trackplan.Item) bool { return x.ParentID == to.Item }) {
+		return zero, fmt.Errorf("need an explicit destination item")
+	}
+	i := slices.IndexFunc(src.Items, func(x trackplan.Item) bool { return x.ID == from.Item })
+	if i < 0 {
+		return zero, fmt.Errorf("unknown displaced item")
+	}
+	item := &src.Items[i]
+	if item.ChildPlanID != "" || item.Status == "completed" || item.Status == "superseded" {
+		return zero, fmt.Errorf("need an open source leaf")
+	}
+	for _, other := range src.Items {
+		if other.ParentID == item.ID {
+			return zero, fmt.Errorf("split grouped work first")
+		}
+		if target.Status != "completed" && slices.Contains(other.DependsOn, item.ID) {
+			return zero, fmt.Errorf("replacement would release a dependency before completion")
+		}
+	}
+	switch spec.Kind {
+	case "replace":
+		item.Status = "superseded"
+	case "complete_elsewhere":
+		if target.Status != "completed" || strings.TrimSpace(spec.Evidence) == "" {
+			return zero, fmt.Errorf("require a completed destination and evidence for the source criteria")
+		}
+		item.Status = "completed"
+	default:
+		return zero, fmt.Errorf("choose replace or complete_elsewhere")
+	}
+	item.ProgressNote = spec.Kind + ": " + spec.Intents.Reason
+	for _, ref := range []string{fmt.Sprintf("plan:%s@%d/%s", to.Plan, to.Revision, to.Item), spec.Evidence} {
+		if ref != "" && !slices.Contains(item.EvidenceRefs, ref) {
+			item.EvidenceRefs = append(item.EvidenceRefs, ref)
+		}
+	}
+	if err := pending.LinkTx(ctx, tx, a.ProjectID, fmt.Sprintf("plan:%s@%d", to.Plan, to.Revision)); err != nil {
+		return zero, err
+	}
+	result, err := a.saveReviewedPlanTx(ctx, tx, *src, reviewer, claims, pending)
+	if err != nil {
+		return zero, err
+	}
+	if apply {
+		if err := tx.Commit(); err != nil {
+			return zero, err
 		}
 	}
 	return result, nil

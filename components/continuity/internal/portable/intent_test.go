@@ -73,4 +73,24 @@ func TestIntentOfflineBranches(t *testing.T) {
 	if err != nil || !slices.Equal(got, []string{resolved.ID}) || resolved.State != "adopted" {
 		t.Fatal(got, err)
 	}
+	tx, err := a.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	pending, err := (&intent.Binding{Heads: got, Actor: "reviewer", Reason: "move"}).PrepareTx(ctx, tx, pa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pending.LinkTx(ctx, tx, pa, "plan:library@2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	exchange(a, pa, b, pb)
+	roots, err := (intent.Service{DB: b}).List(ctx, pb, "plan:library@2")
+	if err != nil || len(roots) != 1 || roots[0].ID != root.ID {
+		t.Fatal(roots, err)
+	}
 }

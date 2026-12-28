@@ -107,16 +107,79 @@ implicitly adopt it. An agent recommendation is separate from a user's
 decision. Neither recording an intent nor adopting one grants execution
 authority.
 
-## Proposed task and plan integration
+## Bind a task or plan in the same transaction
 
-These operations, including supersession, are still design work.
-For new work, resolve the outcome first. Allow a single request to create
-the intent and bind the first task in that order within one transaction.
-Require a plan to name at least one intent and a task to name at least one
-directly or through an exact plan revision. Planning and investigation can
-serve an adopted intent to answer a question while the proposed product
-change stays undecided. Replacing a plan does not reassign existing tasks.
-Reject a stale base or an unresolved target without partial writes.
+Use an adopted head for each intended outcome. Repeat `--intent-head`
+for different outcomes. A single task can serve an outcome directly.
+For a new outcome use `--adopt-outcome` only when adoption is explicit.
+This records capture and adoption before creating work. If the request is
+still undecided, use standalone capture instead.
+
+```sh
+llewm checkpoint create --task Pick --task-id picker --summary Working --next Read --adopt-outcome "Choose book" --intent-actor operator --intent-reason Selection
+llewm work intent list --source task:picker@CHECKPOINT_ID
+llewm work intent show ORIGIN
+llewm track-plan record --file plan.json --intent-head HEAD --intent-actor operator --intent-reason "Plan selection"
+llewm work intent list --source plan:reading@1
+```
+
+Supply the current predecessor on subsequent checkpoints and the exact
+`base_revision` on subsequent plans. Zero means a new plan. Checkpoint
+request keys and budget-only dry runs do not cover intent bindings and
+are rejected in this mode. Unchanged retries fail a revision or head check
+without duplicating work. If the response was lost, inspect the task tip or
+plan history and use its exact address for reverse lookup before retrying.
+
+Each binding advances the adopted head without changing disposition.
+Read the new head before editing again. Plan and task IDs in addresses
+allow ASCII letters, digits, underscores, periods, hyphens and colons
+(up to 256 characters). The links are historical assertions. A later plan
+revision or a matching task name never transfers them automatically.
+Older commands without these options remain available for legacy work.
+
+For the checkpoint example, separate capture, adoption and bound checkpoint
+creation take three calls and 445 ASCII command bytes with 46-byte IDs,
+the same actor and reason on each call and no trailing newlines. The inline
+form takes one call and 162 bytes. At four bytes per token rounded up this
+estimates 112 and 41 input tokens respectively. This excludes responses,
+shell wrappers and any review calls.
+
+## Review a transfer or replacement
+
+For a [plan split](track-continuity.md), add an optional top-level
+`intents` object as below. Each newly written child and the remaining
+parent revision are linked to all supplied outcomes. Move only the
+selected items. Retain the parent anchor and unrelated obligations.
+A preview rolls back even an inline capture. A stale child, conflict,
+invalid binding or lease failure aborts the whole group.
+
+To retire one whole leaf in favor of an existing item in a different
+plan, preview `llewm track-plan redirect --file change.json` with this input.
+
+```json
+{
+  "kind": "replace",
+  "from": {"plan": "reading", "revision": 2, "item": "picker"},
+  "to": {"plan": "library", "revision": 1, "item": "select"},
+  "intents": {
+    "heads": ["HEAD"], "actor": "operator",
+    "reason": "The library now owns book selection"
+  }
+}
+```
+
+After review add `--apply --reviewer NAME`. Both revisions must be latest
+and operative. The source leaf becomes superseded and cites the exact
+destination. Inspect the reverse link with
+`llewm track-plan trace library select --revision 1`. An unfinished
+replacement cannot release a source dependency. Separate any partial
+scope into explicit items first. A redirect never edits the destination.
+
+For completion elsewhere use `"kind": "complete_elsewhere"` with a completed
+destination and a top-level `"evidence": "commit:HASH"`. Explain in the
+reason how the deliverable satisfies this source leaf. The source becomes
+completed. Review fulfillment of the broader intent separately. Neither
+operation establishes that the evidence is true.
 
 ## Changes of direction
 
