@@ -168,6 +168,10 @@ func loadOperationalSpecs(ctx context.Context, source queryer, projectID, projec
 	if err != nil {
 		return nil, nil, err
 	}
+	intentSpecs, err := loadIntentSpecs(ctx, source, projectID, projectRoot, lineageID)
+	if err != nil {
+		return nil, nil, err
+	}
 	reviewSpecs, err := loadReviewSpecs(ctx, source, projectID, projectRoot, lineageID)
 	if err != nil {
 		return nil, nil, err
@@ -221,6 +225,7 @@ func loadOperationalSpecs(ctx context.Context, source queryer, projectID, projec
 	records = append(records, taskSpecs...)
 	records = append(records, releaseSpecs...)
 	records = append(records, reviewSpecs...)
+	records = append(records, intentSpecs...)
 	records = append(records, trackPlanSpecs...)
 	records = append(records, ledgerSpecs...)
 	records = append(records, procedureSpecs...)
@@ -713,7 +718,7 @@ func planValidatedOperationalImport(ctx context.Context, source queryer, project
 	for _, incoming := range bundle.Records {
 		item := ImportPlanItem{RecordType: incoming.Envelope.RecordType, RecordID: incoming.Envelope.RecordID, RecordRevision: incoming.Envelope.RecordRevision, IncomingEnvelopeSHA256: incoming.Envelope.EnvelopeSHA256}
 		switch incoming.Envelope.RecordType {
-		case "redaction_recovery", "procedure", "resource", "resource_note", "pin", "coverage_cell", "lease_stamp", "stale_write_resolution", "usage_session_summary", "checkpoint_predecessor", "checkpoint_context", "checkpoint_branches", "fork_resolution", "revision_fork_resolution", "supersession_fork_resolution", "checkpoint", "checkpoint_action", "checkpoint_action_transition", "roadmap_node", "roadmap_binding", "roadmap_link", "task_lineage_event", "roadmap_task_binding", "roadmap_review_routine", "roadmap_sync", "roadmap_release", "work_item", "work_item_disposition", "work_item_link", "track_plan", "work_narrative", "work_narrative_supersession", "actor_invocation", "decision", "topic_revision", "topic_alias", "topic_link":
+		case "redaction_recovery", "procedure", "resource", "resource_note", "pin", "coverage_cell", "lease_stamp", "stale_write_resolution", "usage_session_summary", "checkpoint_predecessor", "checkpoint_context", "checkpoint_branches", "fork_resolution", "revision_fork_resolution", "supersession_fork_resolution", "checkpoint", "checkpoint_action", "checkpoint_action_transition", "roadmap_node", "roadmap_binding", "roadmap_link", "task_lineage_event", "roadmap_task_binding", "roadmap_review_routine", "roadmap_sync", "roadmap_release", "work_item", "work_item_disposition", "work_item_link", "intent_event", "track_plan", "work_narrative", "work_narrative_supersession", "actor_invocation", "decision", "topic_revision", "topic_alias", "topic_link":
 			existing, found := local[recordKey(incoming.Envelope)]
 			item.ExistingEnvelopeSHA256 = existing.Envelope.EnvelopeSHA256
 			if !found {

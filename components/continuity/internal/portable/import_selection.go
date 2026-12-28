@@ -56,6 +56,8 @@ func loadImportSelection(ctx context.Context, source queryer, project, root, lin
 			table, key = "resources", []any{e.RecordID, e.RecordRevision}
 		case "resource_note":
 			table = "resource_notes"
+		case "intent_event":
+			table = "intent_events"
 		case "work_item":
 			table = "work_items"
 		case "work_item_disposition":

@@ -7,7 +7,8 @@ not an execution queue. A completed tangent must not silently replace the intend
 task or turn an unreviewed proposal into an assignment.
 
 See [Intent lifecycle and binding review](intent-lifecycle.md) for the read-only
-`llewm work intents` view and the proposed transition rules.
+`llewm work intents` candidate view and the `llewm work intent` commands for
+recording independent outcomes.
 
 ## State boundaries
 

@@ -17,6 +17,7 @@ import (
 	"github.com/llewm/llewm/components/continuity/internal/activity"
 	"github.com/llewm/llewm/components/continuity/internal/attribution"
 	"github.com/llewm/llewm/components/continuity/internal/checkpoint"
+	"github.com/llewm/llewm/components/continuity/internal/intent"
 	"github.com/llewm/llewm/components/continuity/internal/projectpath"
 	"github.com/llewm/llewm/components/continuity/internal/release"
 	"github.com/llewm/llewm/components/continuity/internal/roadmap"
@@ -62,6 +63,7 @@ type decodedOperationalBundle struct {
 	roadmap        portableRoadmapRecords
 	tasks          taskRecords
 	releases       map[string]release.Record
+	intents        map[string]intent.Event
 	reviews        portableReviewRecords
 	trackPlans     portableTrackPlanRecords
 	invocations    map[string]attribution.Invocation
@@ -178,6 +180,9 @@ func applyOperationalBundleWithin(ctx context.Context, tx *sql.Tx, projectID str
 	}
 	if err := decoded.tasks.appendWithin(ctx, tx, projectID, appendKeys); err != nil {
 		return result, err
+	}
+	if err := appendIntents(ctx, tx, projectID, decoded.intents, appendKeys); err != nil {
+		return ImportApplyResult{}, err
 	}
 	if err := appendReviewRecords(ctx, tx, projectID, decoded.reviews, appendKeys); err != nil {
 		return result, err
@@ -313,6 +318,7 @@ func decodeOperationalBundle(bundle Bundle) (decodedOperationalBundle, error) {
 		predecessors: make(map[string]predecessorLink), checkpoints: make(map[string]checkpoint.Checkpoint), actions: make(map[string]portableCheckpointAction), transitions: make(map[string]portableCheckpointTransition),
 		roadmap:     newPortableRoadmapRecords(),
 		releases:    make(map[string]release.Record),
+		intents:     map[string]intent.Event{},
 		reviews:     newPortableReviewRecords(),
 		trackPlans:  newPortableTrackPlanRecords(),
 		invocations: make(map[string]attribution.Invocation), workNarratives: make(map[string]worknarrative.Record), workEdges: make(map[string]decodedSupersession),
@@ -485,6 +491,12 @@ func decodeOperationalBundle(bundle Bundle) (decodedOperationalBundle, error) {
 				return decoded, err
 			}
 			decoded.reviews.Dispositions[envelope.RecordID] = value
+		case "intent_event":
+			v, err := decodeIntent(envelope)
+			if err != nil {
+				return decoded, err
+			}
+			decoded.intents[v.ID] = v
 		case "work_item_link":
 			var payload workItemLinkPayload
 			if err := strictDecode(envelope.Payload, &payload); err != nil {
@@ -670,6 +682,9 @@ func decodeWorkNarrative(envelope Envelope, payload workNarrativePayload) (workn
 }
 
 func validateApplyDependencies(ctx context.Context, tx *sql.Tx, projectID string, decoded decodedOperationalBundle, appendKeys map[string]struct{}) error {
+	if err := validateIntents(ctx, tx, projectID, decoded.intents, appendKeys); err != nil {
+		return err
+	}
 	if err := validatePredecessors(ctx, tx, projectID, decoded, appendKeys); err != nil {
 		return err
 	}
@@ -1561,12 +1576,20 @@ func (values *stringHeap) Pop() any {
 }
 
 func dependencyOrder[T any](values map[string]T, parent func(T) string) ([]string, error) {
+	return dependenciesOrder(values, func(v T) []string {
+		if id := parent(v); id != "" {
+			return []string{id}
+		}
+		return nil
+	})
+}
+func dependenciesOrder[T any](values map[string]T, parents func(T) []string) ([]string, error) {
 	indegree := make(map[string]int, len(values))
 	children := make(map[string][]string)
 	ready := &stringHeap{}
 	for id, value := range values {
 		indegree[id] = 0
-		if dependency := parent(value); dependency != "" {
+		for _, dependency := range parents(value) {
 			if _, internal := values[dependency]; internal {
 				indegree[id]++
 				children[dependency] = append(children[dependency], id)

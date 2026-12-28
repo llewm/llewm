@@ -14,7 +14,7 @@ import (
 )
 
 // latestMigration is the newest migration this build embeds.
-const latestMigration = "103_checkpoint_predecessors.sql"
+const latestMigration = "104_intent_events.sql"
 
 func migrationsBefore(to string) []string {
 	names := []string{}

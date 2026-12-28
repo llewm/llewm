@@ -321,7 +321,7 @@ func workCommand() *cobra.Command {
 	inventoryCommand.Flags().IntVar(&inventoryOptions.RefLimit, "ref-limit", roadmap.DefaultTrackInventoryRefLimit, "maximum action and work item references per track")
 	inventoryCommand.Flags().StringVar(&inventoryOutput, "output", "json", "text or json")
 
-	parent.AddCommand(check, list, show, freshness, inventoryCommand, workIntentsCommand())
+	parent.AddCommand(check, list, show, freshness, inventoryCommand, workIntentsCommand(), workIntentCommand())
 	return parent
 }
 

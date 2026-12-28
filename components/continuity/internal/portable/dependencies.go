@@ -119,6 +119,10 @@ func ImportDependencies(e Envelope) ([]ImportDependency, bool) {
 					add("roadmap_release", v.ID, DependencyPrior, v.Revision)
 				}
 			}
+		case "intent_event":
+			for _, id := range d.intents[e.RecordID].Parents {
+				exact("intent_event", id, 0)
+			}
 		case "work_item_disposition":
 			exact("work_item", d.reviews.Dispositions[e.RecordID].ItemID, 0)
 		case "work_item_link":

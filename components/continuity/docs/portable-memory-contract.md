@@ -48,7 +48,7 @@ it cannot assert routing facts different from the validated payload.
 The codec supports checkpoints/actions/contexts/branches, task lifecycle events,
 fork resolutions, roadmap nodes/file and task bindings/links/review routines/syncs/releases, work narratives and
 supersession, work items/dispositions/links, track plans, actor invocations,
-decisions, topics/aliases/links, procedures, resources/notes, pins, coverage cells,
+decisions, intent events, topics/aliases/links, procedures, resources/notes, pins, coverage cells,
 lease stamps/stale-write resolutions, and usage-session summaries.
 
 Per-family adapters validate supported schemas, indexes and dependencies.
@@ -60,6 +60,23 @@ Raw events, sessions, per-request usage samples, database/WAL/SHM files, credent
 backups, transcripts and raw archives are excluded. Derived indexes are rebuilt,
 not treated as portable authority. Consult the manifest's omissions rather than
 assuming every local table or source body is included.
+
+### Intent history
+
+Schema 104 adds the `intent_event` family at record schema 1 in format 3.
+Each envelope describes one caller assertion. The capture ID identifies
+the outcome. Revisions carry the origin ID and exact parent IDs. Parent
+events are required dependencies. The optional source reference is
+informational. The importer checks state transitions, preserves offline
+siblings, and rejects changed content for an existing event identity.
+No implicit changes to other record families follow from a disposition.
+
+Upgrade all participating installations before publishing intent events.
+An older binary can encounter unsupported records. Follow the
+[database upgrade steps](installation.md) and retain the verified
+pre-upgrade backup and matching binary. To recover, pause writers and sync,
+preserve later records and inspect the backup in isolation. Never point an
+older binary at the upgraded database or overwrite newer work with a backup.
 
 ### Task history
 

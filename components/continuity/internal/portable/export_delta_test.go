@@ -10,6 +10,7 @@ import (
 	"github.com/llewm/llewm/components/continuity/internal/checkpoint"
 	"github.com/llewm/llewm/components/continuity/internal/database"
 	"github.com/llewm/llewm/components/continuity/internal/decision"
+	"github.com/llewm/llewm/components/continuity/internal/intent"
 	"github.com/llewm/llewm/components/continuity/internal/procedures"
 	"github.com/llewm/llewm/components/continuity/internal/resource"
 	"github.com/llewm/llewm/components/continuity/internal/syncwork"
@@ -63,6 +64,9 @@ func TestMemoryDeltaMatchesFullExportAndConsumesRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 		previousCheckpoint = saved.Checkpoint.ID
+		if _, err := (intent.Service{DB: db}).Append(ctx, project, intent.Event{State: "captured", Actor: "tester", Reason: "check delta", Outcome: "Independent outcome"}); err != nil {
+			t.Fatal(err)
+		}
 		appendDecision(fmt.Sprintf("arrival-%d", cycle))
 		at := time.Date(2020, 1, 1, 0, 0, cycle, 0, time.UTC) // late historical timestamps
 		for _, item := range []struct{ id, parent string }{{fmt.Sprintf("parent-%d", cycle), ""}, {fmt.Sprintf("actor-%d", cycle), fmt.Sprintf("parent-%d", cycle)}} {
