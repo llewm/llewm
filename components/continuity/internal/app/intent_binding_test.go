@@ -1,10 +1,14 @@
 package app
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/llewm/llewm/components/continuity/internal/checkpoint"
+	"github.com/llewm/llewm/components/continuity/internal/decision"
 	"github.com/llewm/llewm/components/continuity/internal/intent"
+	"github.com/llewm/llewm/components/continuity/internal/intentcontext"
 	"github.com/llewm/llewm/components/continuity/internal/lease"
 	"github.com/llewm/llewm/components/continuity/internal/trackplan"
 )
@@ -68,6 +72,18 @@ func TestIntentWorkTransaction(t *testing.T) {
 	plans, err := a.SplitPlan(ctx, split, "reviewer", true, nil)
 	if err != nil || len(plans) != 2 || len(plans[1].Items) != 2 || plans[1].Items[1].ID != "cursor" {
 		t.Fatal(plans, err)
+	}
+	d := decision.Record{ProjectID: "p", ID: "timing", Title: "When to share", Disposition: "deferred", Rationale: "Review after split", Actor: "owner", ActorType: "human", Authority: "user_reported", ReviewSource: "checkpoint:review", Links: []decision.Link{{Kind: "subject", TargetKind: "roadmap_node", TargetID: "node", TargetRevision: "1"}, {Kind: "subject", TargetKind: "task", TargetID: "read"}}}
+	if _, err := (decision.Service{DB: a.DB}).Append(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	for _, focus := range [][2]string{{"node", "task"}, {"", "read"}} {
+		lines, err := intentcontext.Lines(ctx, a.DB, "p", focus[0], focus[1])
+		for _, want := range []string{"Deferred decision · decision:timing", head(), "plan:library@1", "plan:plan@2", "cursor (pending)", "picker (pending)", "select books", "focus"} {
+			if err != nil || !strings.Contains(strings.Join(lines, " "), want) {
+				t.Fatalf("%s missing: %v %v", want, lines, err)
+			}
+		}
 	}
 	for _, ref := range []string{"plan:plan@1", "plan:plan@2", "plan:library@1"} {
 		found, err := s.List(ctx, "p", ref)
@@ -165,5 +181,63 @@ func TestIntentRejectsPrematureDependencyRelease(t *testing.T) {
 	r := PlanRedirect{Intents: b, Kind: "replace", From: trackplan.Address{Plan: "plan", Revision: 1, Item: "one"}, To: trackplan.Address{Plan: "library", Revision: 1, Item: "one"}}
 	if _, err := a.RedirectPlan(ctx, r, "reviewer", true, nil); err == nil || bindingCount(t, a, "track_plan_revisions") != 2 {
 		t.Fatal("premature dependency release", err)
+	}
+}
+
+func TestIntentWindowDivergence(t *testing.T) {
+	ctx := t.Context()
+	a := bindingApp(t)
+	c := fenceCheckpoint(t, a, "read", lease.Claim{})
+	result, err := a.SaveCheckpointWithIntents(ctx, c, checkpoint.ActionReconciliation{}, &intent.Binding{Outcome: "Read together", Actor: "owner", Reason: "pick books"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := intent.Service{DB: a.DB}
+	roots, err := s.List(ctx, "p", "task:read@"+result.Checkpoint.ID)
+	if err != nil || len(roots) != 1 {
+		t.Fatal(roots, err)
+	}
+	root := roots[0].ID
+	h, err := s.History(ctx, "p", root)
+	if err != nil || len(h.Heads) != 1 {
+		t.Fatal(h, err)
+	}
+	window := func() string {
+		lines, err := intentcontext.Lines(ctx, a.DB, "p", "", "read")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(lines, " ")
+	}
+	if !strings.Contains(window(), h.Heads[0]) {
+		t.Fatal(window())
+	}
+	tx, err := a.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	sibling := intent.Event{ID: "offline", Origin: root, Parents: []string{root}, State: "deferred", Reason: "wait for feedback", Actor: "peer", RecordedAt: time.Now()}
+	if err := intent.Insert(ctx, tx, "p", sibling); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := window(); !strings.Contains(got, "conflict") || !strings.Contains(got, "wait for feedback") || !strings.Contains(got, h.Heads[0]) {
+		t.Fatal(got)
+	}
+	if got := a.TrackPlans.CheckpointScope(ctx, "p", "read", nil); strings.Contains(got, "Direct intent") {
+		t.Fatal(got)
+	}
+	heads, err := intent.Heads(ctx, a.DB, "p", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Append(ctx, "p", intent.Event{Origin: root, Parents: heads, Chosen: "offline", Actor: "owner", Reason: "postpone"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := window(); got != "" {
+		t.Fatal("rejected branch retained scope", got)
 	}
 }

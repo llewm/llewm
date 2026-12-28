@@ -135,6 +135,7 @@ func taskBindingHash(value TaskBinding) (string, error) {
 }
 
 type inventoryTaskState struct {
+	Origins     []string
 	ID          string
 	Title       string
 	Managed     bool
@@ -295,6 +296,11 @@ func (service Service) TrackInventory(ctx context.Context, projectID string, opt
 			continue
 		}
 		item := TrackInventoryItem{BindingState: "unbound_task", Tasks: []TrackTaskRef{{TaskID: taskID, BindingSource: "unbound", LifecycleStatus: state.Lifecycle, Managed: state.Managed}}, SelectedTaskID: taskID, Actions: []TrackActionRef{}, WorkItems: []TrackWorkItemRef{}, Relationships: emptyTrack(NodeRef{}), ResumableReasons: []string{}, Anomalies: []string{"task_without_roadmap_node"}}
+		if len(state.Origins) > 0 {
+			item.BindingState = "intent_task"
+			item.Tasks[0].BindingSource = "intent"
+			item.Anomalies = []string{}
+		}
 		if err := service.enrichInventoryItem(ctx, projectID, &item, state, options.RefLimit); err != nil {
 			return TrackInventory{}, err
 		}
@@ -561,6 +567,10 @@ func (service Service) inventoryTasks(ctx context.Context, projectID string) (ma
 	if len(ids) > maxTrackInventoryTasks {
 		return nil, fmt.Errorf("recorded task identities exceed %d-item inventory limit", maxTrackInventoryTasks)
 	}
+	origins, err := intentcontext.TaskOrigins(ctx, service.DB, projectID, "")
+	if err != nil {
+		return nil, err
+	}
 	result := map[string]inventoryTaskState{}
 	checkpoints := checkpoint.Service{DB: service.DB}
 	for _, id := range ids {
@@ -568,7 +578,7 @@ func (service Service) inventoryTasks(ctx context.Context, projectID string) (ma
 		if err != nil {
 			return nil, err
 		}
-		state := inventoryTaskState{ID: id, Managed: lineage.State.Managed, Lifecycle: lineage.State.Status}
+		state := inventoryTaskState{ID: id, Origins: origins[id], Managed: lineage.State.Managed, Lifecycle: lineage.State.Status}
 		var checkpointID, status, nextAction, created string
 		err = service.DB.QueryRowContext(ctx, `SELECT id,status,next_action,created_at,task_title FROM checkpoints WHERE project_id=? AND task_id=? ORDER BY created_at DESC,id DESC LIMIT 1`, projectID, id).Scan(&checkpointID, &status, &nextAction, &created, &state.Title)
 		if err != nil && err != sql.ErrNoRows {
@@ -767,7 +777,7 @@ func openCheckpointStatus(status string) bool {
 // finishedUnboundTask reports a task with no roadmap node that can take no
 // more work; the all filter hides these, everything shows them.
 func finishedUnboundTask(item TrackInventoryItem, tasks map[string]inventoryTaskState) bool {
-	return item.Node == nil && item.BindingState == "unbound_task" && !taskOpen(tasks[item.SelectedTaskID])
+	return item.Node == nil && !taskOpen(tasks[item.SelectedTaskID])
 }
 
 func inventoryMatches(item TrackInventoryItem, filter string) bool {

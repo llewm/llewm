@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/llewm/llewm/components/continuity/internal/intentcontext"
 )
 
 // CheckpointScope reports advisory scope only. Never infer task ownership
@@ -102,7 +104,21 @@ func scopeNotice(ctx context.Context, tx *sql.Tx, project, task string, refs []s
 	if err := rows.Err(); err != nil {
 		return "", err
 	}
+	origins, err := intentcontext.TaskOrigins(ctx, tx, project, task)
+	if err != nil {
+		return "", err
+	}
+	var notes []string
+	if ids := origins[task]; len(ids) > 0 {
+		notes = append(notes, fmt.Sprintf("Direct intent links (%d). Review llewm work intent show %s.", len(ids), ids[0]))
+	}
 	if len(direct) == 0 {
+		if len(notes) > 0 {
+			if len(hints) > 0 {
+				notes = append(notes, "Context only: "+strings.Join(hints, ", ")+".")
+			}
+			return strings.Join(notes, " ") + " No plan progress implied.", nil
+		}
 		if len(hints) != 0 {
 			return "Confirm task scope. Context only: " + strings.Join(hints, ", ") + ".", nil
 		}
@@ -115,7 +131,6 @@ func scopeNotice(ctx context.Context, tx *sql.Tx, project, task string, refs []s
 		return "No task binding found. Confirm standalone work or identify its scope.", nil
 	}
 
-	var notes []string
 	if standalone {
 		notes = append(notes, "Standalone declaration conflicts with a linked plan. Confirm task scope.")
 	}

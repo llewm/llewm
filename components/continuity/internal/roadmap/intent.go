@@ -33,6 +33,7 @@ type IntentCandidate struct {
 }
 
 type IntentTask struct {
+	Origins    []string     `json:"intent_origins,omitempty"`
 	ID         string       `json:"id"`
 	Open       bool         `json:"open"`
 	Checkpoint string       `json:"checkpoint,omitempty"`
@@ -118,7 +119,7 @@ func projectIntents(nodes []Node, tasks map[string]inventoryTaskState, bindings 
 	visible := map[string][]string{}
 	for id, refs := range links {
 		state := tasks[id]
-		t := IntentTask{ID: id, Open: taskOpen(state), Links: refs}
+		t := IntentTask{ID: id, Origins: state.Origins, Open: taskOpen(state), Links: refs}
 		if selected != "" && selected != id || selected == "" && !history && !t.Open {
 			continue
 		}
@@ -144,9 +145,9 @@ func projectIntents(nodes []Node, tasks map[string]inventoryTaskState, bindings 
 				}
 			}
 		}
-		if len(refs) == 0 {
+		if len(refs) == 0 && len(state.Origins) == 0 {
 			t.Review = append(t.Review, "unbound")
-		} else if direct == 0 {
+		} else if direct == 0 && len(refs) > 0 {
 			t.Review = append(t.Review, "hint_only")
 		} else if direct > 1 {
 			t.Review = append(t.Review, "multiple_bindings")

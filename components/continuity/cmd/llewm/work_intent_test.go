@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/llewm/llewm/components/continuity/internal/intent"
@@ -38,6 +39,15 @@ func TestDirectIntentTask(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(raw), &receipt); err != nil || receipt.ID == "" {
 		t.Fatal(raw, err)
+	}
+	if !strings.Contains(raw, "Direct intent links") || strings.Contains(raw, "unbound") {
+		t.Fatal(raw)
+	}
+	for _, args := range [][]string{{"work", "show", "task:picker"}, {"bootstrap", "--task-id", "picker"}} {
+		view := runCLI(t, "", args...)
+		if !strings.Contains(view, "Choose book") || !strings.Contains(view, "Selection") || strings.Contains(view, "unbound_task") {
+			t.Fatal(view)
+		}
 	}
 	raw = runCLI(t, "", "work", "intent", "list", "--source", "task:picker@"+receipt.ID)
 	var found []intent.Event

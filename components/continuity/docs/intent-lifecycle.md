@@ -36,7 +36,7 @@ before acting on a review finding.
 
 | Review flag | Meaning |
 |---|---|
-| unbound | No current binding, task declaration on a relevant plan, or matching node ID |
+| unbound | No direct intent link, current roadmap binding, task declaration on a relevant plan, or matching node ID |
 | hint_only | A plan names the task or a node shares its ID, without an active explicit binding |
 | multiple_bindings | Review each direct link before selecting a focus. Several may be intentional |
 | stale_binding | The node has changed since the binding was recorded |
@@ -52,7 +52,33 @@ Existing [track and checkpoint rules](track-continuity.md) still apply.
 Migration 104 adds an empty intent history. It leaves existing work items,
 plans, checkpoints and task bindings unchanged. Use the singular
 `llewm work intent` commands for recorded outcomes. The plural
-`llewm work intents` view above still reports candidates only.
+`llewm work intents` view above keeps the candidate review and lists direct task links under
+`intent_origins`.
+
+## Recover direction after edits
+
+Refresh the console track details or run `llewm work show task:TASK_ID`
+after an edit and before handoff. Briefs and bootstrap use the same linked
+context for their focus. Each read rebuilds the view from a database
+snapshot. Compare origin and head IDs across reads. The view shows the
+captured outcome, dated reasons, exact work addresses and up to six open
+item IDs per linked plan revision. It suppresses open items on older
+revisions once a newer operative revision exists. Inspect the current
+plan separately if it has moved on without a new link.
+
+The head comes first, followed by focused events and recent ancestors
+in parent order within each group. The display limits each branch to
+five events and the overall history to about 18 lines. Use
+`llewm work intent show ORIGIN` for the complete graph. Bootstrap may
+further shorten linked context to fit its budget.
+
+A direct task link requires an exact checkpoint address on the selected
+history. The inventory reports a task without a roadmap node as
+`intent_task` when it has such a link. This records historical scope
+even if the outcome later closes. It never advances a plan or assigns
+the next checkpoint to that outcome. Concurrent heads require review.
+After resolution the view follows the selected parent. Reverse lookup
+still includes discarded branches.
 
 Each command returns JSON. Capture returns an event whose `id` is also
 its permanent `origin`. Copy that value into ORIGIN below. A head is an

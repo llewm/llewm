@@ -50,6 +50,9 @@ func workIntentsCommand() *cobra.Command {
 			}
 			for _, t := range report.Tasks {
 				fmt.Fprintf(w, "task:%s open=%t %s\n", t.ID, t.Open, strings.Join(t.Review, ", "))
+				for _, origin := range t.Origins {
+					fmt.Fprintln(w, "  intent:"+origin)
+				}
 				for _, link := range t.Links {
 					label := link.Source
 					if link.Source == "plan" {

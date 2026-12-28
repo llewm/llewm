@@ -249,6 +249,9 @@ func (a *App) saveCheckpointWithReconciliation(ctx context.Context, candidate ch
 	created, err := a.createBoundCheckpoint(ctx, candidate, reconciliation, b)
 	if err == nil {
 		created.ScopeNotice = readiness.ScopeNotice
+		if b != nil {
+			created.ScopeNotice = a.Bootstrap.ScopeNotice(ctx, created.Checkpoint)
+		}
 	}
 	if err == nil && coordinateSession && candidate.SessionID != "" && (candidate.Fence.Claim.Token == 0 || candidate.RestartResume != nil) {
 		releaseReason := ""
