@@ -22,6 +22,7 @@ The [reference comparison](reference_cost.md) measures exact reuse, retrieval co
 The [current-work audit](state_cost.md) compares checkpoint and plan progress costs against recovery requirements.
 The [selection experiment](selection.md) measures first-use costs and stale-target safeguards.
 The [identity comparison](identity.md) follows obligations through moves, splits, mergers and reopenings.
+The [SQLite experiment](intent_storage.md) tests identity before planning and recovery after offline edits.
 The [Wit-inspired pivot](pivot.md) tests attribution, scope loss and compact updates against the same indexes.
 The [living intent window](intent_window.md) tests what stays visible across edits and context loss.
 The [history and scope audit](checkpoint_scope.md) tests rebuilding candidate identities and catching omitted work.
