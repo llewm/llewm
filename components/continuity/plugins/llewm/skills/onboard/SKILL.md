@@ -5,6 +5,10 @@ description: Install or update Llewm independently, then optionally configure a 
 
 # Guide Continuity onboarding
 
+When adopting intents in an existing project, read `llewm guide intent-lifecycle`
+or `continuity_intent` with `view: guide`. Review one authorized task at a
+time. Installation leaves legacy work intact. Never bulk-convert candidates.
+
 Identify the requested operation and the installation owner. Read only the
 applicable instructions in this skill directory.
 

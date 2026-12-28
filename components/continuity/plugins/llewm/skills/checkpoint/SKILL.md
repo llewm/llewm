@@ -5,6 +5,11 @@ description: Save a structured Continuity handoff when the user asks to checkpoi
 
 # Save a Continuity checkpoint
 
+Check which adopted outcomes this work serves. See `llewm guide
+intent-lifecycle` or `continuity_intent` with `view: guide`. Reuse verified
+current heads in `intents` and reverse-check the saved task address. Leave
+ambiguous legacy links unresolved. Bindings cannot use dry runs or request keys.
+
 Use the connected continuity_checkpoint tool. Select your own task and current tip.
 Build the structured handoff from observed work, including failed attempts,
 verification limits, evidence and next action. Include the real session ID when known.

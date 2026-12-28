@@ -642,3 +642,12 @@ A historical Codex investigation observed focused search, selective expansion,
 and source/runtime verification, including a case where history corrected a false
 inference about saved credentials. That is a bounded observed path, not complete
 qualification of the matrix above or universal credential-manager behavior.
+
+### Durable intent adoption in MCP API 150
+
+See [the installed intent guide](intent-lifecycle.md) for migration and
+binding examples. Two tools separate discovery from lifecycle writes.
+Checkpoint and plan writes accept optional atomic bindings. Existing calls
+remain valid. The writer floor stays at 145. The 29 eager tool definitions
+measure 22,707 bytes and have a 23 KiB regression budget. Clients fetch the
+guide on demand. No new automatic tool permissions are required.

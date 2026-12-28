@@ -14,9 +14,9 @@ import (
 // model on every request: each tool's name, description, and input schema.
 // See docs/client-integration-reference.md#interface-context-budgets for
 // measurement limits. Raise the budget only with a reason.
-// API140 adds one bounded publication-check tool (27 tools total). Allow one
-// additional KiB while continuing to measure the complete eager definitions.
-const toolDefinitionBudget = 21 << 10
+// API 150 separates intent reads from writes and adds atomic binding inputs
+// to two existing tools. Keep the full guide out of eager tool definitions.
+const toolDefinitionBudget = 23 << 10
 
 func TestMCPToolDefinitionsFitTheBudget(t *testing.T) {
 	ctx, session, _ := toolSchemaSession(t)

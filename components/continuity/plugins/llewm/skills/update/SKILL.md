@@ -5,6 +5,10 @@ description: Check or update the Llewm executable and matching client plugins, i
 
 # Update Llewm
 
+After updating an existing project, use `llewm guide intent-lifecycle` or
+`continuity_intent` with `view: guide` for incremental adoption. Schema
+updates leave legacy work intact. Review links when the work is touched.
+
 When asked to qualify and install a change made in the Llewm development
 repository, use that project's contributor checks and pinned install procedures.
 A routine update of the installed runtime follows this skill even when launched

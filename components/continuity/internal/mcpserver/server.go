@@ -24,6 +24,7 @@ import (
 	"github.com/llewm/llewm/components/continuity/internal/diagnostic"
 	"github.com/llewm/llewm/components/continuity/internal/friction"
 	"github.com/llewm/llewm/components/continuity/internal/history"
+	"github.com/llewm/llewm/components/continuity/internal/intent"
 	"github.com/llewm/llewm/components/continuity/internal/lease"
 	"github.com/llewm/llewm/components/continuity/internal/pin"
 	"github.com/llewm/llewm/components/continuity/internal/presence"
@@ -73,6 +74,7 @@ type BootstrapOutput struct {
 }
 
 type CheckpointInput struct {
+	Intents                 *intent.Binding           `json:"intents,omitempty"`
 	VerifyReadback          bool                      `json:"verify_readback,omitempty" jsonschema:"Check task bootstrap ID"`
 	SessionID               string                    `json:"session_id,omitempty"`
 	ResumeAfterRestart      bool                      `json:"resume_after_restart,omitempty" jsonschema:"Require handoff_ready before switching sessions"`
@@ -436,6 +438,7 @@ type ItemDispositionInput struct {
 }
 
 type TrackPlanRecordInput struct {
+	Intents         *intent.Binding         `json:"intents,omitempty"`
 	Edits           []trackplan.Edit        `json:"edits,omitempty" jsonschema:"defer/resume and sources require progress_note"`
 	Progress        *trackplan.ItemProgress `json:"progress,omitempty" jsonschema:"one item"`
 	ReviewedChanges bool                    `json:"reviewed_changes,omitempty"`
@@ -794,6 +797,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			report, err := usage.Reporter{DB: application.DB, ProjectID: application.ProjectID, Prices: usage.Prices{Overrides: application.Config.Usage.Prices}}.Report(ctx, options)
 			return nil, report, err
 		})
+	registerIntentTools(server, application)
 	addTool(server, &mcp.Tool{Name: "continuity_work", Description: "Task, node and action state. For next work check reviews separately."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input WorkInput) (*mcp.CallToolResult, WorkResult, error) {
 			var result WorkResult
@@ -912,6 +916,9 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			}
 			reconciliation := checkpoint.ActionReconciliation{Updates: input.ActionUpdates, CarryForwardActionIDs: input.CarryForwardActionIDs}
 			if input.DryRun {
+				if input.Intents != nil {
+					return nil, CheckpointOutput{}, fmt.Errorf("dry run does not cover intent bindings")
+				}
 				result, err := application.Bootstrap.PreflightWithReconciliation(ctx, application.ProjectID, application.Root, application.Config.Project.Name, value, reconciliation)
 				if err != nil {
 					return nil, CheckpointOutput{}, err
@@ -920,7 +927,7 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 			}
 			if err := application.CheckWriter(ctx); err != nil {
 				var stale *database.StaleWriterError
-				if !errors.As(err, &stale) {
+				if input.Intents != nil || !errors.As(err, &stale) {
 					return nil, CheckpointOutput{}, err
 				}
 				recovery, stageErr := application.StageCheckpointRecovery(value, reconciliation)
@@ -929,10 +936,10 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 				}
 				return nil, CheckpointOutput{Deferred: true, RecoveryID: recovery.ID, RecoveryNotice: "Checkpoint not yet saved. Restart the client, then run `llewm checkpoint recovery apply " + recovery.ID + "` and verify readback."}, nil
 			}
-			created, err := application.SaveCheckpointWithReconciliation(ctx, value, reconciliation)
+			created, err := application.SaveCheckpointWithIntents(ctx, value, reconciliation, input.Intents)
 			if err != nil {
 				var stale *database.StaleWriterError
-				if errors.As(err, &stale) {
+				if input.Intents == nil && errors.As(err, &stale) {
 					recovery, stageErr := application.StageCheckpointRecovery(value, reconciliation)
 					if stageErr != nil {
 						return nil, CheckpointOutput{}, fmt.Errorf("%w; checkpoint recovery staging also failed: %v", err, stageErr)
@@ -1102,36 +1109,39 @@ func newServerUnavailable(application *app.App, startedAt time.Time, cause error
 	addWriteTool(server, application, &mcp.Tool{Name: "continuity_track_plan_record", Description: "Progress or edits need model, base_revision and proposed status. Full items need title, summary and roadmap_node_id. Omit all three modes for human review."}, func(ctx context.Context, _ *mcp.CallToolRequest, input TrackPlanRecordInput) (*mcp.CallToolResult, Receipt, error) {
 		if input.Edits != nil {
 			if input.Model == "" || input.Items != nil || input.Progress != nil || input.Status != "proposed" || input.ReviewedChanges || input.Title != "" || input.Summary != "" || input.TaskID != "" || input.RoadmapNodeID != "" || input.WorkItemIDs != nil || input.Revision != 0 {
-				return nil, Receipt{}, fmt.Errorf("edits accept only id, base_revision, creator, model, proposed status and lease")
+				return nil, Receipt{}, fmt.Errorf("edits accept only id, base_revision, creator, model, proposed status, intents and lease")
 			}
 			p, err := application.TrackPlans.EditPlan(ctx, application.ProjectID, input.ID, input.BaseRevision, input.Creator, input.Model, input.Edits)
 			if err != nil {
 				return nil, Receipt{}, err
 			}
 			p.Fence.Claim = lease.Claim{Holder: input.LeaseHolder, SessionID: input.LeaseSession, Token: input.LeaseToken}
-			value, err := application.AppendPlan(ctx, p)
+			value, err := application.AppendPlanWithIntents(ctx, p, input.Intents)
 			return nil, planReceipt(value), err
 		}
 		if input.Progress != nil {
 			if input.Model == "" || input.Items != nil || input.Status != "proposed" || input.ReviewedChanges || input.Title != "" || input.Summary != "" || input.TaskID != "" || input.RoadmapNodeID != "" || input.WorkItemIDs != nil || input.Revision != 0 {
-				return nil, Receipt{}, fmt.Errorf("progress accepts only id, base_revision, creator, model, proposed status and lease")
+				return nil, Receipt{}, fmt.Errorf("progress accepts only id, base_revision, creator, model, proposed status, intents and lease")
 			}
 			p, err := application.TrackPlans.ProgressPlan(ctx, application.ProjectID, input.ID, input.BaseRevision, input.Creator, input.Model, *input.Progress)
 			if err != nil {
 				return nil, Receipt{}, err
 			}
 			p.Fence.Claim = lease.Claim{Holder: input.LeaseHolder, SessionID: input.LeaseSession, Token: input.LeaseToken}
-			value, err := application.AppendPlan(ctx, p)
+			value, err := application.AppendPlanWithIntents(ctx, p, input.Intents)
 			return nil, planReceipt(value), err
 		}
 		if input.Items == nil {
+			if input.Intents != nil {
+				return nil, Receipt{}, fmt.Errorf("human review cannot bind intents")
+			}
 			if input.Model != "" {
 				return nil, Receipt{}, fmt.Errorf("human review cannot carry model attribution")
 			}
 			value, err := application.AcceptPlan(ctx, input.ID, input.Status, input.Creator, lease.Claim{Holder: input.LeaseHolder, SessionID: input.LeaseSession, Token: input.LeaseToken})
 			return nil, planReceipt(value), err
 		}
-		value, err := application.AppendPlan(ctx, trackplan.Plan{ReviewedChanges: input.ReviewedChanges, Fence: lease.Fence{Claim: lease.Claim{Holder: input.LeaseHolder, SessionID: input.LeaseSession, Token: input.LeaseToken}}, ProjectID: application.ProjectID, ID: input.ID, Revision: input.Revision, BaseRevision: input.BaseRevision, RoadmapNodeID: input.RoadmapNodeID, TaskID: input.TaskID, Title: input.Title, Summary: input.Summary, Status: input.Status, Creator: input.Creator, Model: input.Model, WorkItemIDs: input.WorkItemIDs, Items: input.Items})
+		value, err := application.AppendPlanWithIntents(ctx, trackplan.Plan{ReviewedChanges: input.ReviewedChanges, Fence: lease.Fence{Claim: lease.Claim{Holder: input.LeaseHolder, SessionID: input.LeaseSession, Token: input.LeaseToken}}, ProjectID: application.ProjectID, ID: input.ID, Revision: input.Revision, BaseRevision: input.BaseRevision, RoadmapNodeID: input.RoadmapNodeID, TaskID: input.TaskID, Title: input.Title, Summary: input.Summary, Status: input.Status, Creator: input.Creator, Model: input.Model, WorkItemIDs: input.WorkItemIDs, Items: input.Items}, input.Intents)
 		return nil, planReceipt(value), err
 	})
 	addTool(server, &mcp.Tool{Name: "continuity_track_plan", Description: "Plan outline or detail, history, policy. Omit id to list."}, func(ctx context.Context, _ *mcp.CallToolRequest, input TrackPlanShowInput) (*mcp.CallToolResult, TrackPlanResult, error) {

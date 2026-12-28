@@ -5,6 +5,13 @@ description: Keep a roadmap track's plan persisted and current in Continuity. Us
 
 # Keep a track plan current
 
+Before creating or revising a plan, identify the outcome independently of
+the roadmap node. Read `llewm guide intent-lifecycle` or `continuity_intent`
+with `view: guide`. Inspect candidates, list existing captures and check
+current heads. Reuse a confirmed identity. Adopt only with evidence of
+agreement. Bind the adopted head in `intents` on the authorized plan write
+and verify the new plan address. Leave uncertain links unresolved.
+
 Persist plans in Continuity, not only in files or conversation. Use the connected
 track-plan/roadmap tools or the CLI. Read the full current revision before replacing a plan
 and supply its exact `base_revision`; stale autonomous writes are refused. Read

@@ -30,6 +30,10 @@ func inputSchema[T any]() *jsonschema.Schema {
 	}
 	p := s.Properties
 	switch any(*new(T)).(type) {
+	case intentRead:
+		enum(p["view"], "guide", "candidates", "list", "show")
+	case intentWrite:
+		enum(p["operation"], "capture", "revise", "resolve")
 	case SyncPublicationInput:
 		array(p["refs"], 1, 16)
 		p["refs"].Items.Pattern = `^(checkpoint|narrative):[^\r\n\x00]+$`

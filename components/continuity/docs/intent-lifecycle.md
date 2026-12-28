@@ -5,6 +5,60 @@ survive a change of approach and be fulfilled by a single task. A plan
 describes an approach. A task records work toward an outcome. A checkpoint
 records where that work stopped.
 
+## Adopt intents in an existing project
+
+Start with one outcome in the work you are authorized to change. Database
+migration preserves existing records and creates no outcomes. An empty
+capture list can coexist with years of work.
+
+1. Read the current task tip, effective plan and relevant decisions. Run
+   `llewm work intents --task-id TASK_ID` to inspect candidates and gaps.
+   Check `llewm work intent list` and inspect likely origins with
+   `llewm work intent show ORIGIN`. Look up known exact addresses with
+   `list --source task:TASK_ID@CHECKPOINT_ID` or `list --source plan:PLAN@REV`
+   under `llewm work intent`. A missing address alone cannot establish novelty.
+2. Match the requested outcome and remaining scope against evidence. Reuse
+   its existing identity across plans. If a title, old binding or competing
+   history leaves the fit unclear, preserve the gap. Ask a focused question
+   when it changes the work. Leave unrelated tasks and other agents' records
+   alone. Never turn the candidate report into a batch of captures.
+3. For a genuinely new outcome capture once, citing its source where available.
+   Adopt only with evidence of agreement. Keep suggestions separate. For
+   confirmed legacy work without an identity, use the same process. An
+   authorized new outcome can also be adopted inline with its first binding.
+4. Bind the current adopted head on the next authorized checkpoint or plan
+   revision. Keep the exact predecessor or base revision and normal review,
+   action and lease checks. Do not rewrite an old checkpoint to attach a link.
+   Recheck scope on later writes. Each link names one exact revision.
+5. Read back the new address, origin, head and remaining work. Verify fresh
+   recovery with `llewm bootstrap --task-id TASK_ID` and `llewm work show
+   task:TASK_ID`. Inspect the plan brief for plan work. Record unresolved
+   gaps at handoff. If a write times out, inspect before retrying.
+
+## Use the connected tools
+
+MCP API 150 adds these operations. If the connected server lacks them, check
+`continuity_info` and the installed CLI. Use the matching CLI where available
+or preserve the gap until the client is updated. Follow the project's normal
+backup and update process before changing storage.
+
+- `continuity_intent` with `view: guide` returns this guide. Use
+  `view: candidates` with optional `task_id` or `history: true` for the
+  read-only review. Use `view: list` with optional `source` for captures,
+  then `view: show` with `origin` for history and current heads.
+- `continuity_intent_record` takes `actor`, `reason` and an `operation`.
+  Use `capture` with `outcome`, then `revise` with `origin`, `heads: ["HEAD"]`
+  and `state`. Both accept an optional `source`. For conflicts use `resolve`
+  with `origin`, every current head in `heads` and the selected ID in `choose`
+  only after review. Inspect the chosen history again before binding.
+- On `continuity_checkpoint` or `continuity_track_plan_record`, add
+  `"intents":{"heads":["HEAD"],"actor":"operator","reason":"Confirmed scope"}`
+  to the usual arguments. For explicit new adoption replace `heads` with
+  `"outcome":"Choose a book together"`. Human plan review, checkpoint dry runs
+  and checkpoint request keys cannot carry bindings. A stale writer cannot
+  stage a bound checkpoint for later recovery. Refresh and verify before retry.
+  Reverse-check the receipt with `view: list` and the exact task or plan source.
+
 ## Inspect existing work
 
 ```sh

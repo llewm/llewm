@@ -30,7 +30,7 @@ import (
 )
 
 // expectedMCPToolCount is the number of tools the MCP server registers.
-const expectedMCPToolCount = 27
+const expectedMCPToolCount = 29
 
 // These are end-to-end persisted protocol scenarios, not latency assertions.
 // Loaded Windows runs exceeded both 15s and 60s; give all stdio scenarios the

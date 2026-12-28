@@ -5,6 +5,11 @@ description: Resume the task saved in a Continuity checkpoint when the user asks
 
 # Continue saved work
 
+For existing work, review the selected task as you touch it. Use
+`continuity_intent` with `view: guide` or `llewm guide intent-lifecycle`.
+Check candidates, recorded origins and current heads before creating any
+outcome. Reuse confirmed scope. Never bulk-convert or infer links from names.
+
 Start from the Continuity bootstrap already supplied in this conversation. Extract
 its project, checkpoint ID, objective, next action, constraints, relevant attempts,
 and verification claims. Do not fetch the same packet merely to repeat it.

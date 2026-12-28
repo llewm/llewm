@@ -6,5 +6,5 @@ import "embed"
 // Guides contains the onboarding reference manuals, keyed by filename.
 //
 //go:embed onboarding.md project-layout.md prose-import.md installation.md client-integrations.md
-//go:embed trials.md usage.md updates.md shared-folder-history.md lan-history.md checkpoints.md track-continuity.md plan-agency.md
+//go:embed intent-lifecycle.md trials.md usage.md updates.md shared-folder-history.md lan-history.md checkpoints.md track-continuity.md plan-agency.md
 var Guides embed.FS
